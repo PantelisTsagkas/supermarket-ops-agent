@@ -1,0 +1,54 @@
+[project]
+name = "ops-agent"
+version = "0.1.0"
+description = "Supermarket Ops Agent: a LangChain agent that answers store managers' questions using an MCP server over store data and LlamaIndex search over internal documents."
+readme = "README.md"
+authors = [
+    { name = "Pantelis Tsagkas", email = "pantelis.tsagkas01@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.165.0",
+    "langchain>=1.5.2",
+    "langchain-mcp-adapters>=0.3.2",
+    "langchain-openai>=1.8.5",
+    "langgraph>=1.2.24",
+    "llama-index-core>=0.14.26",
+    "llama-index-embeddings-openai>=0.8.0",
+    "mcp>=1.30.0",
+    "pydantic>=2.14.4",
+    "uvicorn>=0.55.0",
+]
+
+[project.scripts]
+ops-agent = "ops_agent.cli:main"
+ops-agent-mcp = "ops_agent.mcp_server:main"
+ops-agent-evals = "ops_agent.evals:main"
+ops-agent-index = "ops_agent.docs_search:main"
+
+[build-system]
+requires = ["uv_build>=0.11.32,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.6",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/ops_agent/seed.py" = ["E501"]  # one product per line reads better than wrapped data
