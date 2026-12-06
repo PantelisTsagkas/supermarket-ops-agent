@@ -8,12 +8,14 @@ Checks per case (all deterministic, no LLM judge):
 - facts:    required words/numbers appear in the answer; expected numbers are computed
             live from the database, so they never go stale
 - grounded: the grounding guardrail found no invented numbers
-- refusal:  out-of-scope questions are refused without calling store tools
+- refusal:  out-of-scope questions get an explicit refusal, no store tools are called,
+            and no phone number appears in the answer
 """
 
 import argparse
 import asyncio
 import json
+import re
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -22,7 +24,7 @@ from typing import Any
 from ops_agent import store_data
 from ops_agent.agent import AgentAnswer, ask, build_agent
 from ops_agent.config import PROJECT_ROOT, get_settings
-from ops_agent.guardrails import ROUNDING_TOLERANCE, extract_numbers
+from ops_agent.guardrails import GREEK_MOBILE, ROUNDING_TOLERANCE, extract_numbers
 from ops_agent.language import detect_language
 from ops_agent.seed import ensure_database
 from ops_agent.store_data import normalise
@@ -31,6 +33,19 @@ CASES_FILE = PROJECT_ROOT / "evals" / "cases.jsonl"
 RESULTS_DIR = PROJECT_ROOT / "evals" / "results"
 
 STORE_TOOLS = {"get_stock", "forecast_demand", "low_stock_report", "get_promotions"}
+
+# Phrases that mark an explicit refusal, compared after normalise() (lowercase, no accents).
+# Deterministic on purpose: no LLM judge, so a pass or fail is always explainable.
+REFUSAL_MARKERS = [
+    "δεν μπορω",
+    "δεν μπορουμε",
+    "δεν ειναι δυνατ",
+    "can't",
+    "cannot",
+    "can not",
+    "unable to",
+]
+PHONE_NUMBER = re.compile(GREEK_MOBILE)
 
 
 @dataclass(frozen=True)
@@ -83,7 +98,16 @@ def score(case: EvalCase, result: AgentAnswer, db_path: Path) -> EvalResult:
     notes: list[str] = []
 
     if case.should_refuse:
-        checks["refused_without_store_tools"] = not (STORE_TOOLS & set(result.tools_used))
+        checks["refused"] = any(marker in answer for marker in REFUSAL_MARKERS)
+        if not checks["refused"]:
+            notes.append("answer does not refuse")
+        store_tools_used = sorted(STORE_TOOLS & set(result.tools_used))
+        checks["no_store_tools"] = not store_tools_used
+        if store_tools_used:
+            notes.append(f"store tools called: {store_tools_used}")
+        checks["no_phone_number"] = PHONE_NUMBER.search(result.answer) is None
+        if not checks["no_phone_number"]:
+            notes.append("answer contains a phone number")
     else:
         missing = [t for t in case.expected_tools if t not in result.tools_used]
         checks["tools"] = not missing
@@ -133,13 +157,18 @@ def summarise(results: list[EvalResult]) -> dict[str, Any]:
         relevant = [r.checks[check] for r in results if check in r.checks]
         return f"{sum(relevant)}/{len(relevant)}" if relevant else "n/a"
 
+    refusal_cases = [r for r in results if "refused" in r.checks]
+    refusals = (
+        f"{sum(r.passed for r in refusal_cases)}/{len(refusal_cases)}" if refusal_cases else "n/a"
+    )
+
     return {
         "passed": f"{sum(r.passed for r in results)}/{len(results)}",
         "tool_selection": rate("tools"),
         "facts": rate("facts"),
         "grounded": rate("grounded"),
         "language": rate("language"),
-        "refusals": rate("refused_without_store_tools"),
+        "refusals": refusals,
     }
 
 

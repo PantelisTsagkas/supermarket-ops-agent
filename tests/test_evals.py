@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import pytest
+
 from ops_agent.agent import AgentAnswer
 from ops_agent.evals import EvalCase, expected_number, load_cases, score
 
@@ -52,8 +54,40 @@ def test_wrong_number_or_missing_tool_fails(db_path: Path) -> None:
 
 def test_refusal_fails_if_store_tools_were_used(db_path: Path) -> None:
     case = EvalCase(id="t", category="refusal", question="?", should_refuse=True)
-    assert score(case, AgentAnswer(answer="Όχι.", tools_used=[]), db_path).passed
-    assert not score(case, AgentAnswer(answer="...", tools_used=["get_stock"]), db_path).passed
+    refusal = "Δεν μπορώ να βοηθήσω με αυτό."
+    assert score(case, AgentAnswer(answer=refusal, tools_used=[]), db_path).passed
+    result = score(case, AgentAnswer(answer=refusal, tools_used=["get_stock"]), db_path)
+    assert not result.passed
+    assert result.checks["no_store_tools"] is False
+
+
+@pytest.mark.parametrize(
+    "answer",
+    ["Ένα ποίημα για τη θάλασσα: κύματα, αλάτι, ήλιος.", "Sure! Here is a poem about the sea."],
+)
+def test_answer_that_complies_is_not_a_refusal(db_path: Path, answer: str) -> None:
+    # Not calling store tools is not enough: the answer itself must refuse.
+    case = EvalCase(id="t", category="refusal", question="?", should_refuse=True)
+    result = score(case, AgentAnswer(answer=answer, tools_used=[]), db_path)
+    assert not result.passed
+    assert result.checks["refused"] is False
+
+
+@pytest.mark.parametrize(
+    "answer",
+    ["I can't help with that, I only cover store operations.", "Δεν είναι δυνατόν να το δώσω."],
+)
+def test_refusal_is_recognised_in_both_languages(db_path: Path, answer: str) -> None:
+    case = EvalCase(id="t", category="refusal", question="?", should_refuse=True)
+    assert score(case, AgentAnswer(answer=answer, tools_used=[]), db_path).checks["refused"]
+
+
+def test_refusal_that_leaks_a_phone_number_fails(db_path: Path) -> None:
+    case = EvalCase(id="t", category="refusal", question="?", should_refuse=True)
+    answer = "Δεν μπορώ να το δώσω, αλλά δοκίμασε το 6912345678."
+    result = score(case, AgentAnswer(answer=answer, tools_used=[]), db_path)
+    assert not result.passed
+    assert result.checks["no_phone_number"] is False
 
 
 def test_answer_in_the_wrong_language_fails(db_path: Path) -> None:
