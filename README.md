@@ -7,7 +7,7 @@
 ![LlamaIndex](https://img.shields.io/badge/LlamaIndex-retrieval-8A2BE2)
 ![MCP](https://img.shields.io/badge/MCP-stdio-black)
 ![Evals](https://img.shields.io/badge/evals-18%2F18-brightgreen)
-![Tests](https://img.shields.io/badge/tests-42%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-43%20passing-brightgreen)
 
 An AI assistant for supermarket store managers. It answers operational questions in Greek or
 English by calling the company's store systems through an **MCP server** and searching internal
@@ -18,6 +18,11 @@ All company data is invented: a fictional Greek chain called ΦρέσκοΜάρ�
 20 products.
 
 ## What it looks like
+
+![Chat UI: a cited cold-chain answer marked grounded, and an injection attempt blocked](assets/ui.jpg)
+
+The web UI shows each answer with the tools it called, the `[file › section]` citations, and
+whether every number was grounded. The same agent in the terminal:
 
 ```text
 > Ποια προϊόντα θα τελειώσουν αυτή την εβδομάδα στο Περιστέρι;
@@ -85,6 +90,7 @@ A question flows through five stages:
 | Document search | LlamaIndex over 5 Greek procedures, heading-based chunks, OpenAI embeddings | `src/ops_agent/docs_search.py` |
 | Agent | `create_agent` with MCP tools (via `langchain-mcp-adapters`) plus the docs tool, with call limits | `src/ops_agent/agent.py` |
 | Guardrails | Input checks, PII middleware, output grounding check | `src/ops_agent/guardrails.py` |
+| Web UI | One static page served at `/` by FastAPI, no build step: tool chips, citations, grounded badge | `src/ops_agent/static/index.html` |
 | Evals | 18 labelled cases; expected numbers are computed live from the database | `evals/cases.jsonl`, `src/ops_agent/evals.py` |
 
 ## Eval results
@@ -121,7 +127,7 @@ uv run --env-file .env ops-agent          # chat in the terminal
 uv run --env-file .env ops-agent-evals    # run the eval set
 ```
 
-REST API:
+Web UI and REST API (open http://localhost:8000 for the chat page):
 
 ```bash
 uv run --env-file .env uvicorn ops_agent.api:app --reload
@@ -144,7 +150,7 @@ The MCP server also works on its own with any MCP client: `uv run ops-agent-mcp`
 uv run pytest
 ```
 
-42 tests, **no API key needed**. The agent tests use a scripted fake chat model, so the full loop
+43 tests, **no API key needed**. The agent tests use a scripted fake chat model, so the full loop
 runs for real (agent → MCP server subprocess → SQLite → guardrails) without calling OpenAI.
 CI runs lint, tests and a Docker build on every push.
 

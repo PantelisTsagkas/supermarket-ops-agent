@@ -25,3 +25,10 @@ async def test_ask_endpoint_returns_answer_and_metadata(docs_search: DocsSearch)
 def test_empty_question_is_rejected() -> None:
     response = TestClient(api.app).post("/ask", json={"question": ""})
     assert response.status_code == 422
+
+
+def test_root_serves_the_chat_page() -> None:
+    response = TestClient(api.app).get("/")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert 'fetch("/ask"' in response.text

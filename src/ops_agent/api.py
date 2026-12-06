@@ -2,12 +2,16 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
 from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import BaseModel, Field
 
 from ops_agent.agent import ask, build_agent
+
+INDEX_PAGE = Path(__file__).parent / "static" / "index.html"
 
 
 class AskRequest(BaseModel):
@@ -30,6 +34,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="Supermarket Ops Agent", lifespan=lifespan)
+
+
+@app.get("/", include_in_schema=False)
+async def index() -> FileResponse:
+    """The chat UI: one static page that calls /ask."""
+    return FileResponse(INDEX_PAGE)
 
 
 @app.get("/health")
