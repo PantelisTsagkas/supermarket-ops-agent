@@ -1,0 +1,33 @@
+# Fly.io deployment for the public demo.
+# Deploy:  fly deploy --ha=false     (one machine, so the in-memory rate limits stay consistent)
+# Secret:  fly secrets set OPENAI_API_KEY=...   (never put the key in this file)
+
+app = "supermarket-ops-agent"
+primary_region = "lhr"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  OPS_RATE_LIMIT_PER_HOUR = "10"
+  OPS_DAILY_QUESTION_LIMIT = "200"
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  # Sleep when idle and wake on the next request: billed only while running.
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/health"
+    interval = "30s"
+    timeout = "5s"
+    # Start-up builds the document index (an OpenAI embeddings call), so give it time.
+    grace_period = "60s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "1gb"
