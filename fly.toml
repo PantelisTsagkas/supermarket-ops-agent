@@ -2,7 +2,7 @@
 # Deploy:  fly deploy --ha=false     (one machine, so the in-memory rate limits stay consistent)
 # Secret:  fly secrets set OPENAI_API_KEY=...   (never put the key in this file)
 
-app = "supermarket-ops-agent"
+app = "supermarket-ops-agent-demo"
 primary_region = "lhr"
 
 [build]
