@@ -2,6 +2,9 @@
 
 **Status: ACTIVE**
 
+**Live demo: https://supermarket-ops-agent-demo.fly.dev** (rate limited: 5 questions per visitor per
+hour, 50 per day; the first visit after a quiet spell takes a few seconds to wake up)
+
 ![Python](https://img.shields.io/badge/python-3.12-blue)
 ![LangChain](https://img.shields.io/badge/LangChain-create__agent-1C3C3C)
 ![LlamaIndex](https://img.shields.io/badge/LlamaIndex-retrieval-8A2BE2)
@@ -149,6 +152,14 @@ docker run -p 8000:8000 --env-file .env supermarket-ops-agent
 ```
 
 The MCP server also works on its own with any MCP client: `uv run ops-agent-mcp`.
+
+Fly.io (the public demo runs this way, one machine that sleeps when idle):
+
+```bash
+fly apps create <app-name>
+fly secrets set OPENAI_API_KEY=...   # from your own terminal, never committed
+fly deploy --ha=false                # one machine keeps the in-memory rate limits consistent
+```
 
 ## Tests
 
