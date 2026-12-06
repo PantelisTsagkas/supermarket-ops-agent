@@ -19,10 +19,11 @@ All company data is invented: a fictional Greek chain called ΦρέσκοΜάρ�
 
 ## What it looks like
 
-![Chat UI: a cited cold-chain answer marked grounded, and an injection attempt blocked](assets/ui.jpg)
+![Chat UI: a stock and promotion answer with the tools it called, marked grounded](assets/ui.jpg)
 
-The web UI shows each answer with the tools it called, the `[file › section]` citations, and
-whether every number was grounded. The same agent in the terminal:
+The web UI is a Greek-language chat page with a supermarket palette (burgundy, red and forest
+green, inspired by Greek grocery retail). Each answer shows the tools it called, the
+`[file › section]` citations, and whether every number was grounded. The same agent in the terminal:
 
 ```text
 > Ποια προϊόντα θα τελειώσουν αυτή την εβδομάδα στο Περιστέρι;
@@ -90,7 +91,7 @@ A question flows through five stages:
 | Document search | LlamaIndex over 5 Greek procedures, heading-based chunks, OpenAI embeddings | `src/ops_agent/docs_search.py` |
 | Agent | `create_agent` with MCP tools (via `langchain-mcp-adapters`) plus the docs tool, with call limits | `src/ops_agent/agent.py` |
 | Guardrails | Input checks, PII middleware, output grounding check | `src/ops_agent/guardrails.py` |
-| Web UI | One static page served at `/` by FastAPI, no build step: tool chips, citations, grounded badge | `src/ops_agent/static/index.html` |
+| Web UI | One static page served at `/` by FastAPI, no build step or JS framework: tool chips, citations, grounded badge | `src/ops_agent/static/index.html` |
 | Evals | 18 labelled cases; expected numbers are computed live from the database | `evals/cases.jsonl`, `src/ops_agent/evals.py` |
 
 ## Eval results
