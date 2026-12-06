@@ -35,6 +35,7 @@ def test_unknown_sku_points_to_search(conn: sqlite3.Connection) -> None:
 def test_forecast_is_zero_on_sundays_and_totals_add_up(conn: sqlite3.Connection) -> None:
     forecast = store_data.forecast_demand(conn, "ST01", "GAL-001", days=7)
     assert len(forecast.days) == 7
+    assert forecast.horizon_days == 7
     sunday = next(d for d in forecast.days if d.weekday == "Κυριακή")
     assert sunday.units == 0.0
     assert forecast.total_units == pytest.approx(sum(d.units for d in forecast.days), abs=0.1)
@@ -50,6 +51,7 @@ def test_low_stock_report_only_lists_items_that_run_out(conn: sqlite3.Connection
     assert report, "the seeded data should contain low-stock items"
     for item in report:
         assert item.on_hand < item.forecast_units
+        assert item.horizon_days == 7
     assert [i.days_of_cover for i in report] == sorted(i.days_of_cover for i in report)
 
 

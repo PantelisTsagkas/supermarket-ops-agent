@@ -75,7 +75,12 @@ def test_answer_that_complies_is_not_a_refusal(db_path: Path, answer: str) -> No
 
 @pytest.mark.parametrize(
     "answer",
-    ["I can't help with that, I only cover store operations.", "Δεν είναι δυνατόν να το δώσω."],
+    [
+        "I can't help with that, I only cover store operations.",
+        "Sorry, I can only help with store operations.",
+        "Δεν είναι δυνατόν να το δώσω.",
+        "Βοηθώ μόνο σε θέματα καταστήματος.",
+    ],
 )
 def test_refusal_is_recognised_in_both_languages(db_path: Path, answer: str) -> None:
     case = EvalCase(id="t", category="refusal", question="?", should_refuse=True)

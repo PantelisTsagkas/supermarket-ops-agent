@@ -44,6 +44,9 @@ REFUSAL_MARKERS = [
     "cannot",
     "can not",
     "unable to",
+    "only help",
+    "βοηθω μονο",
+    "μπορω να βοηθησω μονο",
 ]
 PHONE_NUMBER = re.compile(GREEK_MOBILE)
 

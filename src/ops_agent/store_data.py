@@ -58,6 +58,9 @@ class Forecast:
     sku: str
     product_name: str
     method: str
+    # Echoed in the output so "the next 7 days" in an answer is grounded by the tool,
+    # not by the number the user typed.
+    horizon_days: int
     days: list[DailyForecast]
     total_units: float
 
@@ -70,6 +73,7 @@ class LowStockItem:
     forecast_units: float
     shortfall_units: float
     days_of_cover: float
+    horizon_days: int
 
 
 @dataclass(frozen=True)
@@ -205,6 +209,7 @@ def forecast_demand(
         sku=product.sku,
         product_name=product.name_el,
         method=f"same-weekday average over the last {FORECAST_WEEKS} weeks",
+        horizon_days=days,
         days=daily,
         total_units=round(sum(d.units for d in daily), 1),
     )
@@ -228,6 +233,7 @@ def low_stock_report(conn: sqlite3.Connection, store: str, days: int = 7) -> lis
                     forecast_units=forecast.total_units,
                     shortfall_units=round(forecast.total_units - stock.on_hand, 1),
                     days_of_cover=round(stock.on_hand / average_daily, 1),
+                    horizon_days=days,
                 )
             )
     return sorted(items, key=lambda item: item.days_of_cover)
