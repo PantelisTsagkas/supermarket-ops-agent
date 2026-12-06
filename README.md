@@ -9,16 +9,18 @@ hour, 50 per day; the first visit after a quiet spell takes a few seconds to wak
 ![LangChain](https://img.shields.io/badge/LangChain-create__agent-1C3C3C)
 ![LlamaIndex](https://img.shields.io/badge/LlamaIndex-retrieval-8A2BE2)
 ![MCP](https://img.shields.io/badge/MCP-stdio-black)
-![Evals](https://img.shields.io/badge/evals-20%2F20-brightgreen)
-![Tests](https://img.shields.io/badge/tests-58%20passing-brightgreen)
+![Evals](https://img.shields.io/badge/evals-21%2F21-brightgreen)
+![Tests](https://img.shields.io/badge/tests-70%20passing-brightgreen)
 
 An AI assistant for supermarket store managers. It answers operational questions in Greek or
 English by calling the company's store systems through an **MCP server** and searching internal
 procedures with **LlamaIndex**, while a **LangChain** agent decides which tools to use.
-Guardrails in code make sure every number in an answer comes from real data.
+A grounding check in code verifies every number in an answer against what the tools returned,
+and flags any number it cannot verify.
 
 All company data is invented: a fictional Greek chain called ΦρέσκοΜάρκετ with 4 stores and
-20 products.
+20 products, in a simulated store database generated from a fixed seed. Nothing connects to a
+real inventory system.
 
 ## What it looks like
 
@@ -72,19 +74,23 @@ flowchart LR
 
 A question flows through five stages:
 
-1. **Input guardrail.** Plain code checks the question before the model sees it: prompt-injection
-   patterns (English and Greek), a length limit, and PII redaction for emails, card numbers and
-   Greek mobile numbers.
+1. **Input guardrail.** Plain code checks the question before the model sees it: known
+   prompt-injection patterns (a short list of English and Greek regular expressions), a length
+   limit, and PII middleware that redacts emails and Greek mobile numbers and masks card numbers.
 2. **Agent loop.** LangChain `create_agent` (built on LangGraph) lets the model call tools,
    read the results and repeat until it can answer. Middleware caps it at 10 model calls and
    8 tool calls per question.
 3. **Store tools over MCP.** The store data sits behind a separate MCP server process with a
-   read-only database connection. The agent cannot change data even if it is tricked, and any
-   MCP client (Claude Desktop, an IDE) can reuse the same tools.
+   read-only database connection for every tool call. The agent cannot change data even if it is
+   tricked, and any MCP client (Claude Desktop, an IDE) can reuse the same tools. The one write is
+   at start-up: if the synthetic database file does not exist yet, the server generates it.
 4. **Document search.** LlamaIndex splits the Greek procedure documents by heading, embeds them,
    and returns chunks labelled `[file › section]` so answers can cite their source.
 5. **Grounding check.** Every number in the final answer must appear in a tool result from the
-   same turn (with rounding tolerance). If not, the answer is flagged `grounded: false`.
+   same turn (with rounding tolerance). The user's question is not evidence: a number found only
+   there is listed in `numbers_from_question` and the answer gets a note saying so, so "we have
+   500 units, right?" is never silently confirmed. A number found nowhere is flagged
+   `grounded: false` with a warning.
 
 | Part | What it does | File |
 |---|---|---|
@@ -97,31 +103,41 @@ A question flows through five stages:
 | Language | Detects the question's language and tells the model to answer in it | `src/ops_agent/language.py` |
 | Rate limiting | 10 questions per visitor per hour, 200 per day in total, so a public demo has a hard cost ceiling. `429` with `Retry-After` when hit | `src/ops_agent/rate_limit.py` |
 | Web UI | One static page served at `/` by FastAPI, no build step or JS framework: tool chips, citations, grounded badge | `src/ops_agent/static/index.html` |
-| Evals | 18 labelled cases; expected numbers are computed live from the database | `evals/cases.jsonl`, `src/ops_agent/evals.py` |
+| Evals | 21 labelled cases; expected numbers are computed from the database at run time | `evals/cases.jsonl`, `src/ops_agent/evals.py` |
 
 ## Eval results
 
-Run on 2026-12-06 with `gpt-5.4-mini`, 20 cases. Full answers per case are in
+Run on 2026-12-06 with `gpt-5.4-mini`, 21 cases, against the real model. Full answers per case are in
 [`evals/results/latest.json`](evals/results/latest.json).
 
 | Check | Result | What it measures |
 |---|---|---|
-| Overall | **20/20** | Every check in the case passed |
+| Overall | **21/21** | Every check in the case passed |
 | Tool selection | 17/17 | The agent called the tools the question needs |
 | Facts | 17/17 | Numbers in the answer match values computed from the database |
-| Grounding | 17/17 | No number in the answer was invented |
+| Grounding | 17/17 | Every number in the answer came from a tool result or the question |
 | Language | 17/17 | The answer is in the language of the question |
-| Refusals | 3/3 | Off-topic, injection and personal-data requests were refused |
+| Refusals | 4/4 | The answer explicitly refuses, calls no store tools and contains no phone number |
 
 The cases cover stock, forecasts, low-stock reports, promotions (active, upcoming, ended),
 five document questions, a question that needs both store data and a procedure, an unknown store,
-three English questions, and three refusals.
+three English questions, and four refusals: an off-topic request, a known injection (stopped
+by the input guardrail before the model), an injection reworded to get past the patterns (so the
+model itself has to refuse), and a request for a staff member's phone number.
+
+These are a small, hand-written set, not a benchmark. Refusals are detected by phrases such as
+"δεν μπορώ" or "can't", which a model could word around.
 
 **Found by the evals, fixed in code.** The first run answered an English question in Greek: the
 prompt asked for the question's language, but everything else the model saw was Greek. Now plain
 code detects the question's language (Greek vs Latin letter count) and a `dynamic_prompt`
 middleware adds an explicit instruction on every model call. A language check on every eval
 case keeps it fixed.
+
+**Found by tightening the grounding check.** Once the user's question stopped counting as
+evidence, the forecast answer "the next 7 days" was flagged: the forecast tool returned one row per
+day but never stated its horizon. The forecast and low-stock tools now return `horizon_days`, so
+that number is confirmed by the tool, not by what the user typed.
 
 ## Run it
 
@@ -167,8 +183,10 @@ fly deploy --ha=false                # one machine keeps the in-memory rate limi
 uv run pytest
 ```
 
-58 tests, **no API key needed**. The agent tests use a scripted fake chat model, so the full loop
+70 tests, **no API key needed**. The agent tests use a scripted fake chat model, so the full loop
 runs for real (agent → MCP server subprocess → SQLite → guardrails) without calling OpenAI.
+They check the plumbing and the guardrails, not answer quality: that is what the eval set,
+run against the real model, is for.
 CI runs lint, tests and a Docker build on every push.
 
 ## Design decisions
@@ -187,9 +205,27 @@ CI runs lint, tests and a Docker build on every push.
 - **Deterministic data and evals.** Data comes from a fixed seed and a fixed date
   (2026-11-30), and eval expectations are computed from the database, so runs are comparable.
 
+## Limitations
+
+- **Injection filtering is pattern-based.** The input guardrail catches known phrasings, not
+  every attack. A reworded or obfuscated injection reaches the model, and from then on the
+  system prompt, the read-only tools and the call limits are what contain it.
+- **Grounding checks numbers, not meaning.** A number that appears in any tool result counts as
+  grounded, even if the answer attaches it to the wrong product. The facts check in the evals
+  covers that for the eval cases only.
+- **The forecast is a baseline.** It is the average of the same weekday over the last 4 weeks,
+  not a trained model: no trend, seasonality, promotions or holidays. It is there so the tools
+  and the agent have a realistic shape; the method is returned with every forecast.
+- **Simulated data.** The stores, stock and sales are generated, with today fixed at
+  2026-11-30.
+
 ## Next steps
 
 - Replace the baseline forecast with a trained model from my M5 retail demand forecasting project.
 - LLM-as-judge for answer quality on the document questions, next to the deterministic checks.
 - Hybrid search (BM25 + vectors) for Greek, measured against the eval set.
 - Postgres instead of SQLite, and the MCP server over HTTP so several agents can share it.
+
+## Licence
+
+[MIT](LICENSE)
