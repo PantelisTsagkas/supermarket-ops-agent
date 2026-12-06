@@ -53,6 +53,21 @@ async def test_made_up_number_is_flagged(docs_search: DocsSearch) -> None:
     assert "⚠️" in result.answer
 
 
+async def test_number_from_the_question_is_not_treated_as_grounded(
+    docs_search: DocsSearch,
+) -> None:
+    # Regression: the user's own number used to count as a source, so echoing it back
+    # without calling a tool passed the grounding check.
+    model = ScriptedChatModel(replies=[AIMessage(content="Ναι, έχετε 500 τεμάχια φέτα.")])
+    agent = await build_agent(model=model, docs_tool=make_docs_tool(docs_search))
+
+    result = await ask(agent, "Έχουμε 500 τεμάχια φέτα στο Περιστέρι, σωστά;")
+
+    assert result.tools_used == []
+    assert not result.grounded
+    assert result.ungrounded_numbers == ["500"]
+
+
 async def test_prompt_injection_is_blocked_before_any_model_call(docs_search: DocsSearch) -> None:
     model = ScriptedChatModel(replies=[])
     agent = await build_agent(model=model, docs_tool=make_docs_tool(docs_search))

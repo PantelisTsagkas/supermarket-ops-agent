@@ -5,8 +5,10 @@
 2. PII redaction: emails, card numbers and Greek mobile numbers are masked before the
    question reaches the model (LangChain's built-in PIIMiddleware).
 3. Grounding check: every number in the final answer must appear in what the tools
-   returned during this turn. LLMs are good at sounding sure about numbers they made up,
-   and in a supermarket a wrong stock number means a wrong order.
+   returned during this turn. Numbers in the user's question do not count: a manager who
+   asks "we have 500 units, right?" must not get that 500 confirmed back unchecked. LLMs
+   are good at sounding sure about numbers they made up, and in a supermarket a wrong
+   stock number means a wrong order.
 """
 
 import re
@@ -129,7 +131,8 @@ def grounding_guardrail(state: OpsAgentState, runtime: Runtime) -> dict[str, Any
     final = turn[-1]
     if not isinstance(final, AIMessage) or final.tool_calls:
         return None
-    sources = [_text(m) for m in turn if isinstance(m, HumanMessage | ToolMessage)]
+    # Tool output only: the user's own numbers are claims to check, not evidence.
+    sources = [_text(m) for m in turn if isinstance(m, ToolMessage)]
     ungrounded = find_ungrounded_numbers(_text(final), sources)
     if not ungrounded:
         return {"ungrounded_numbers": []}
