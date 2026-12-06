@@ -24,6 +24,8 @@ class Settings:
     index_dir: Path
     max_tool_calls: int
     max_model_calls: int
+    rate_limit_per_hour: int
+    daily_question_limit: int
 
 
 def get_settings() -> Settings:
@@ -36,4 +38,7 @@ def get_settings() -> Settings:
         index_dir=Path(os.getenv("OPS_INDEX_DIR", PROJECT_ROOT / "storage" / "docs_index")),
         max_tool_calls=int(os.getenv("OPS_MAX_TOOL_CALLS", "8")),
         max_model_calls=int(os.getenv("OPS_MAX_MODEL_CALLS", "10")),
+        # Public demo protection; 0 disables a limit.
+        rate_limit_per_hour=int(os.getenv("OPS_RATE_LIMIT_PER_HOUR", "10")),
+        daily_question_limit=int(os.getenv("OPS_DAILY_QUESTION_LIMIT", "200")),
     )

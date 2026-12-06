@@ -7,7 +7,7 @@
 ![LlamaIndex](https://img.shields.io/badge/LlamaIndex-retrieval-8A2BE2)
 ![MCP](https://img.shields.io/badge/MCP-stdio-black)
 ![Evals](https://img.shields.io/badge/evals-20%2F20-brightgreen)
-![Tests](https://img.shields.io/badge/tests-52%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-58%20passing-brightgreen)
 
 An AI assistant for supermarket store managers. It answers operational questions in Greek or
 English by calling the company's store systems through an **MCP server** and searching internal
@@ -92,6 +92,7 @@ A question flows through five stages:
 | Agent | `create_agent` with MCP tools (via `langchain-mcp-adapters`) plus the docs tool, with call limits | `src/ops_agent/agent.py` |
 | Guardrails | Input checks, PII middleware, output grounding check | `src/ops_agent/guardrails.py` |
 | Language | Detects the question's language and tells the model to answer in it | `src/ops_agent/language.py` |
+| Rate limiting | 10 questions per visitor per hour, 200 per day in total, so a public demo has a hard cost ceiling. `429` with `Retry-After` when hit | `src/ops_agent/rate_limit.py` |
 | Web UI | One static page served at `/` by FastAPI, no build step or JS framework: tool chips, citations, grounded badge | `src/ops_agent/static/index.html` |
 | Evals | 18 labelled cases; expected numbers are computed live from the database | `evals/cases.jsonl`, `src/ops_agent/evals.py` |
 
@@ -155,7 +156,7 @@ The MCP server also works on its own with any MCP client: `uv run ops-agent-mcp`
 uv run pytest
 ```
 
-52 tests, **no API key needed**. The agent tests use a scripted fake chat model, so the full loop
+58 tests, **no API key needed**. The agent tests use a scripted fake chat model, so the full loop
 runs for real (agent → MCP server subprocess → SQLite → guardrails) without calling OpenAI.
 CI runs lint, tests and a Docker build on every push.
 
@@ -168,6 +169,9 @@ CI runs lint, tests and a Docker build on every push.
   tool calling. LlamaIndex handles document loading, heading-based chunking and retrieval.
 - **Guardrails in code, not in the prompt.** A model can ignore prompt instructions. The input
   check runs before any model call, and the grounding check runs on the final answer.
+- **A cost ceiling for public demos.** A per-visitor hourly limit keeps it fair, and a daily
+  total caps spend even if someone rotates IP addresses. Both are env vars
+  (`OPS_RATE_LIMIT_PER_HOUR`, `OPS_DAILY_QUESTION_LIMIT`; `0` disables).
 - **Deterministic data and evals.** Data comes from a fixed seed and a fixed date
   (2026-11-30), and eval expectations are computed from the database, so runs are comparable.
 

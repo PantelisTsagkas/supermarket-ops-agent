@@ -4,6 +4,7 @@ from langchain_core.messages import AIMessage
 from ops_agent import api
 from ops_agent.agent import build_agent
 from ops_agent.docs_search import DocsSearch, make_docs_tool
+from ops_agent.rate_limit import RateLimiter
 from tests.conftest import ScriptedChatModel
 
 
@@ -32,3 +33,21 @@ def test_root_serves_the_chat_page() -> None:
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/html")
     assert 'fetch("/ask"' in response.text
+
+
+def test_rate_limited_requests_get_429_with_retry_after() -> None:
+    previous = api.app.state.limiter
+    api.app.state.limiter = RateLimiter(per_client_per_hour=0, daily_total=1)
+    api.app.state.limiter.check("someone-else")  # uses up the whole daily budget
+    try:
+        response = TestClient(api.app).post("/ask", json={"question": "Καλημέρα"})
+    finally:
+        api.app.state.limiter = previous
+    assert response.status_code == 429
+    assert int(response.headers["retry-after"]) > 0
+    assert "limit" in response.json()["detail"].lower()
+
+
+def test_client_id_prefers_forwarded_for() -> None:
+    assert api.client_id({"x-forwarded-for": "9.9.9.9, 10.0.0.1"}, "10.0.0.1") == "9.9.9.9"
+    assert api.client_id({}, "127.0.0.1") == "127.0.0.1"
