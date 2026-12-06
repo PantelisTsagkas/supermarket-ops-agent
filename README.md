@@ -171,7 +171,8 @@ CI runs lint, tests and a Docker build on every push.
   check runs before any model call, and the grounding check runs on the final answer.
 - **A cost ceiling for public demos.** A per-visitor hourly limit keeps it fair, and a daily
   total caps spend even if someone rotates IP addresses. Both are env vars
-  (`OPS_RATE_LIMIT_PER_HOUR`, `OPS_DAILY_QUESTION_LIMIT`; `0` disables).
+  (`OPS_RATE_LIMIT_PER_HOUR`, `OPS_DAILY_QUESTION_LIMIT`; `0` disables). The public demo on
+  Fly.io runs with tighter caps, 5 per visitor per hour and 50 per day, set in `fly.toml`.
 - **Deterministic data and evals.** Data comes from a fixed seed and a fixed date
   (2026-11-30), and eval expectations are computed from the database, so runs are comparable.
 

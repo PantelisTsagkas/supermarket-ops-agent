@@ -9,8 +9,8 @@ primary_region = "lhr"
   dockerfile = "Dockerfile"
 
 [env]
-  OPS_RATE_LIMIT_PER_HOUR = "10"
-  OPS_DAILY_QUESTION_LIMIT = "200"
+  OPS_RATE_LIMIT_PER_HOUR = "5"
+  OPS_DAILY_QUESTION_LIMIT = "50"
 
 [http_service]
   internal_port = 8000
