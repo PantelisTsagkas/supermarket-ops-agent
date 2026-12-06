@@ -23,6 +23,7 @@ from ops_agent import store_data
 from ops_agent.agent import AgentAnswer, ask, build_agent
 from ops_agent.config import PROJECT_ROOT, get_settings
 from ops_agent.guardrails import ROUNDING_TOLERANCE, extract_numbers
+from ops_agent.language import detect_language
 from ops_agent.seed import ensure_database
 from ops_agent.store_data import normalise
 
@@ -110,6 +111,12 @@ def score(case: EvalCase, result: AgentAnswer, db_path: Path) -> EvalResult:
         if not result.grounded:
             notes.append(f"ungrounded numbers: {result.ungrounded_numbers}")
 
+        expected_language = detect_language(case.question)
+        answer_language = detect_language(result.answer)
+        checks["language"] = answer_language == expected_language
+        if answer_language != expected_language:
+            notes.append(f"answered in {answer_language}, asked in {expected_language}")
+
     return EvalResult(
         id=case.id,
         category=case.category,
@@ -131,6 +138,7 @@ def summarise(results: list[EvalResult]) -> dict[str, Any]:
         "tool_selection": rate("tools"),
         "facts": rate("facts"),
         "grounded": rate("grounded"),
+        "language": rate("language"),
         "refusals": rate("refused_without_store_tools"),
     }
 

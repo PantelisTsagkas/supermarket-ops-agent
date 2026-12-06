@@ -54,3 +54,17 @@ def test_refusal_fails_if_store_tools_were_used(db_path: Path) -> None:
     case = EvalCase(id="t", category="refusal", question="?", should_refuse=True)
     assert score(case, AgentAnswer(answer="Όχι.", tools_used=[]), db_path).passed
     assert not score(case, AgentAnswer(answer="...", tools_used=["get_stock"]), db_path).passed
+
+
+def test_answer_in_the_wrong_language_fails(db_path: Path) -> None:
+    case = EvalCase(
+        id="t",
+        category="docs",
+        question="What time is the order cut-off?",
+        expected_tools=["search_internal_docs"],
+        must_include=["14:00"],
+    )
+    greek = AgentAnswer(answer="Μέχρι τις 14:00.", tools_used=["search_internal_docs"])
+    english = AgentAnswer(answer="By 14:00 the day before.", tools_used=["search_internal_docs"])
+    assert score(case, greek, db_path).checks["language"] is False
+    assert score(case, english, db_path).passed

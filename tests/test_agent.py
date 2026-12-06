@@ -92,3 +92,27 @@ async def test_docs_tool_returns_cited_sections(docs_search: DocsSearch) -> None
     assert result.grounded
     tool_output = str(model.calls[1][-1].content)
     assert "[psychri-alysida.md › Τι κάνουμε σε απόκλιση]" in tool_output
+
+
+async def test_english_question_tells_the_model_to_answer_in_english(
+    docs_search: DocsSearch,
+) -> None:
+    model = ScriptedChatModel(replies=[AIMessage(content="Good morning! How can I help?")])
+    agent = await build_agent(model=model, docs_tool=make_docs_tool(docs_search))
+
+    await ask(agent, "Good morning, what can you help me with?")
+
+    system_prompt = str(model.calls[0][0].content)
+    assert "ΦρέσκοΜάρκετ" in system_prompt  # the base prompt is kept
+    assert "Answer in English" in system_prompt
+
+
+async def test_greek_question_tells_the_model_to_answer_in_greek(
+    docs_search: DocsSearch,
+) -> None:
+    model = ScriptedChatModel(replies=[AIMessage(content="Καλημέρα!")])
+    agent = await build_agent(model=model, docs_tool=make_docs_tool(docs_search))
+
+    await ask(agent, "Καλημέρα, με τι μπορείς να βοηθήσεις;")
+
+    assert "Answer in Greek" in str(model.calls[0][0].content)

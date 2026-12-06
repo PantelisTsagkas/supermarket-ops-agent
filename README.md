@@ -6,8 +6,8 @@
 ![LangChain](https://img.shields.io/badge/LangChain-create__agent-1C3C3C)
 ![LlamaIndex](https://img.shields.io/badge/LlamaIndex-retrieval-8A2BE2)
 ![MCP](https://img.shields.io/badge/MCP-stdio-black)
-![Evals](https://img.shields.io/badge/evals-18%2F18-brightgreen)
-![Tests](https://img.shields.io/badge/tests-43%20passing-brightgreen)
+![Evals](https://img.shields.io/badge/evals-20%2F20-brightgreen)
+![Tests](https://img.shields.io/badge/tests-52%20passing-brightgreen)
 
 An AI assistant for supermarket store managers. It answers operational questions in Greek or
 English by calling the company's store systems through an **MCP server** and searching internal
@@ -91,29 +91,33 @@ A question flows through five stages:
 | Document search | LlamaIndex over 5 Greek procedures, heading-based chunks, OpenAI embeddings | `src/ops_agent/docs_search.py` |
 | Agent | `create_agent` with MCP tools (via `langchain-mcp-adapters`) plus the docs tool, with call limits | `src/ops_agent/agent.py` |
 | Guardrails | Input checks, PII middleware, output grounding check | `src/ops_agent/guardrails.py` |
+| Language | Detects the question's language and tells the model to answer in it | `src/ops_agent/language.py` |
 | Web UI | One static page served at `/` by FastAPI, no build step or JS framework: tool chips, citations, grounded badge | `src/ops_agent/static/index.html` |
 | Evals | 18 labelled cases; expected numbers are computed live from the database | `evals/cases.jsonl`, `src/ops_agent/evals.py` |
 
 ## Eval results
 
-Run on 2026-12-06 with `gpt-5.4-mini`. Full answers per case are in
+Run on 2026-12-06 with `gpt-5.4-mini`, 20 cases. Full answers per case are in
 [`evals/results/latest.json`](evals/results/latest.json).
 
 | Check | Result | What it measures |
 |---|---|---|
-| Overall | **18/18** | Every check in the case passed |
-| Tool selection | 15/15 | The agent called the tools the question needs |
-| Facts | 15/15 | Numbers in the answer match values computed from the database |
-| Grounding | 15/15 | No number in the answer was invented |
+| Overall | **20/20** | Every check in the case passed |
+| Tool selection | 17/17 | The agent called the tools the question needs |
+| Facts | 17/17 | Numbers in the answer match values computed from the database |
+| Grounding | 17/17 | No number in the answer was invented |
+| Language | 17/17 | The answer is in the language of the question |
 | Refusals | 3/3 | Off-topic, injection and personal-data requests were refused |
 
 The cases cover stock, forecasts, low-stock reports, promotions (active, upcoming, ended),
 five document questions, a question that needs both store data and a procedure, an unknown store,
-and three refusals.
+three English questions, and three refusals.
 
-**Known gap.** The English case (*"How many bottles of olive oil does the Kalamaria store
-have?"*) got the right number but a Greek answer. The system prompt asks for the question's
-language, but no eval case checks it yet.
+**Found by the evals, fixed in code.** The first run answered an English question in Greek: the
+prompt asked for the question's language, but everything else the model saw was Greek. Now plain
+code detects the question's language (Greek vs Latin letter count) and a `dynamic_prompt`
+middleware adds an explicit instruction on every model call. A language check on every eval
+case keeps it fixed.
 
 ## Run it
 
@@ -151,7 +155,7 @@ The MCP server also works on its own with any MCP client: `uv run ops-agent-mcp`
 uv run pytest
 ```
 
-43 tests, **no API key needed**. The agent tests use a scripted fake chat model, so the full loop
+52 tests, **no API key needed**. The agent tests use a scripted fake chat model, so the full loop
 runs for real (agent → MCP server subprocess → SQLite → guardrails) without calling OpenAI.
 CI runs lint, tests and a Docker build on every push.
 
@@ -169,7 +173,6 @@ CI runs lint, tests and a Docker build on every push.
 
 ## Next steps
 
-- Eval case and check for answer language.
 - Replace the baseline forecast with a trained model from my M5 retail demand forecasting project.
 - LLM-as-judge for answer quality on the document questions, next to the deterministic checks.
 - Hybrid search (BM25 + vectors) for Greek, measured against the eval set.

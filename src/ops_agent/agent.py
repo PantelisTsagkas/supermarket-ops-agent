@@ -25,6 +25,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from ops_agent.config import DATA_AS_OF, Settings, get_settings
 from ops_agent.docs_search import DocsSearch, load_or_build_index, make_docs_tool
 from ops_agent.guardrails import OpsAgentState, build_guardrails, current_turn
+from ops_agent.language import build_language_middleware
 
 SYSTEM_PROMPT = f"""You are the operations assistant for store managers of ΦρέσκοΜάρκετ,
 a Greek supermarket chain. Today is {DATA_AS_OF.isoformat()}.
@@ -95,6 +96,7 @@ async def build_agent(
         state_schema=OpsAgentState,
         middleware=[
             *build_guardrails(),
+            *build_language_middleware(),
             ModelCallLimitMiddleware(run_limit=settings.max_model_calls),
             ToolCallLimitMiddleware(run_limit=settings.max_tool_calls),
         ],
