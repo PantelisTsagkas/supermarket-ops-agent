@@ -2,6 +2,7 @@ import pytest
 
 from ops_agent.guardrails import (
     MAX_INPUT_CHARS,
+    check_grounding,
     check_input,
     extract_numbers,
     find_ungrounded_numbers,
@@ -50,3 +51,19 @@ def test_greek_decimal_comma_matches_tool_decimal_point() -> None:
 def test_invented_numbers_are_reported_once() -> None:
     answer = "Έχετε 500 τεμάχια. Ναι, 500, και 12 σε αποθήκη."
     assert find_ungrounded_numbers(answer, ['{"on_hand": 79}']) == ["500", "12"]
+
+
+def test_question_numbers_are_reported_separately_from_tool_numbers() -> None:
+    result = check_grounding(
+        "Στους 7 °C, με 79 τεμάχια, πετάξτε 12.",
+        tool_outputs=['{"on_hand": 79}'],
+        question="Το ψυγείο δείχνει 7 βαθμούς",
+    )
+    assert result.from_question == ["7"]
+    assert result.ungrounded == ["12"]
+
+
+def test_tool_output_wins_over_the_question() -> None:
+    result = check_grounding("Έχετε 79.", tool_outputs=['{"on_hand": 79}'], question="79;")
+    assert result.from_question == []
+    assert result.ungrounded == []

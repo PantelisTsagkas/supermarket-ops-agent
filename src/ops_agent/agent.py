@@ -50,6 +50,7 @@ class AgentAnswer:
     answer: str
     tools_used: list[str] = field(default_factory=list)
     ungrounded_numbers: list[str] = field(default_factory=list)
+    numbers_from_question: list[str] = field(default_factory=list)
 
     @property
     def grounded(self) -> bool:
@@ -114,6 +115,7 @@ def summarise_turn(state: dict[str, Any]) -> AgentAnswer:
         answer=answer if isinstance(answer, str) else str(answer),
         tools_used=tools_used,
         ungrounded_numbers=list(state.get("ungrounded_numbers", [])),
+        numbers_from_question=list(state.get("numbers_from_question", [])),
     )
 
 

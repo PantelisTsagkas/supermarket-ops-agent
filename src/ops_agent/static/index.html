@@ -228,11 +228,14 @@
     let badge;
     if (blocked) {
       badge = `<span class="badge blocked">μπλοκαρίστηκε από φίλτρο ασφαλείας</span>`;
-    } else if (data.grounded) {
-      badge = `<span class="badge ok">✓ τεκμηριωμένο</span>`;
-    } else {
+    } else if (!data.grounded) {
       const nums = data.ungrounded_numbers.map(escapeHtml).join(", ");
       badge = `<span class="badge bad">✗ χωρίς τεκμηρίωση: ${nums}</span>`;
+    } else if (data.numbers_from_question.length) {
+      const nums = data.numbers_from_question.map(escapeHtml).join(", ");
+      badge = `<span class="badge blocked">από την ερώτηση: ${nums}</span>`;
+    } else {
+      badge = `<span class="badge ok">✓ τεκμηριωμένο</span>`;
     }
     const chips = data.tools_used.map((t) => `<span class="chip">${escapeHtml(t)}</span>`).join("");
     target.innerHTML = renderMarkdown(data.answer)

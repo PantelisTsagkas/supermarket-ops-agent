@@ -20,6 +20,7 @@ async def test_ask_endpoint_returns_answer_and_metadata(docs_search: DocsSearch)
     body = response.json()
     assert body["answer"].startswith("Καλημέρα")
     assert body["grounded"] is True
+    assert body["numbers_from_question"] == []
     assert body["tools_used"] == []
 
 

@@ -26,7 +26,10 @@ async def chat() -> None:
             continue
         result = await ask(agent, question, thread_id="cli")
         print(f"\n{result.answer}")
-        print(f"\n[tools: {', '.join(result.tools_used) or 'none'} | grounded: {result.grounded}]")
+        status = f"tools: {', '.join(result.tools_used) or 'none'} | grounded: {result.grounded}"
+        if result.numbers_from_question:
+            status += f" | from question: {', '.join(result.numbers_from_question)}"
+        print(f"\n[{status}]")
 
 
 def main() -> None:

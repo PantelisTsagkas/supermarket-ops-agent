@@ -5,10 +5,12 @@
 2. PII redaction: emails, card numbers and Greek mobile numbers are masked before the
    question reaches the model (LangChain's built-in PIIMiddleware).
 3. Grounding check: every number in the final answer must appear in what the tools
-   returned during this turn. Numbers in the user's question do not count: a manager who
-   asks "we have 500 units, right?" must not get that 500 confirmed back unchecked. LLMs
-   are good at sounding sure about numbers they made up, and in a supermarket a wrong
-   stock number means a wrong order.
+   returned during this turn. LLMs are good at sounding sure about numbers they made up,
+   and in a supermarket a wrong stock number means a wrong order. A number found only in
+   the user's question is not counted as verified: it gets a note saying it came from the
+   question, so "we have 500 units, right?" is never silently confirmed, while "the fridge
+   shows 7 degrees" can still be repeated back without a false alarm. A number found in
+   neither place is flagged as ungrounded.
 """
 
 import re
@@ -64,6 +66,7 @@ class OpsAgentState(AgentState):
     """Agent state plus the result of the grounding check, so the API can report it."""
 
     ungrounded_numbers: NotRequired[list[str]]
+    numbers_from_question: NotRequired[list[str]]
 
 
 def check_input(text: str) -> InputCheck:
@@ -97,6 +100,29 @@ def find_ungrounded_numbers(answer: str, sources: list[str]) -> list[str]:
     return ungrounded
 
 
+@dataclass(frozen=True)
+class GroundingResult:
+    ungrounded: list[str]
+    from_question: list[str]
+
+
+def check_grounding(answer: str, tool_outputs: list[str], question: str) -> GroundingResult:
+    """Split the answer's numbers that tools did not return into question-only and invented.
+
+    Args:
+        answer: The agent's final answer.
+        tool_outputs: Text of every tool result in this turn: the only evidence.
+        question: The user's question; its numbers are reported, never treated as verified.
+
+    Returns:
+        Numbers found nowhere (ungrounded) and numbers found only in the question.
+    """
+    not_from_tools = find_ungrounded_numbers(answer, tool_outputs)
+    from_question = [n for n in not_from_tools if not find_ungrounded_numbers(n, [question])]
+    ungrounded = [n for n in not_from_tools if n not in from_question]
+    return GroundingResult(ungrounded=ungrounded, from_question=from_question)
+
+
 def current_turn(messages: list[BaseMessage]) -> list[BaseMessage]:
     """Messages from the latest user question onwards (earlier turns may be in memory too)."""
     for index in range(len(messages) - 1, -1, -1):
@@ -117,10 +143,11 @@ def input_guardrail(state: OpsAgentState, runtime: Runtime) -> dict[str, Any] | 
     check = check_input(_text(question))
     # Reset the grounding result, so a previous turn's result never leaks into this one.
     if check.allowed:
-        return {"ungrounded_numbers": []}
+        return {"ungrounded_numbers": [], "numbers_from_question": []}
     return {
         "messages": [AIMessage(content=BLOCKED_REPLY)],
         "ungrounded_numbers": [],
+        "numbers_from_question": [],
         "jump_to": "end",
     }
 
@@ -131,18 +158,30 @@ def grounding_guardrail(state: OpsAgentState, runtime: Runtime) -> dict[str, Any
     final = turn[-1]
     if not isinstance(final, AIMessage) or final.tool_calls:
         return None
-    # Tool output only: the user's own numbers are claims to check, not evidence.
-    sources = [_text(m) for m in turn if isinstance(m, ToolMessage)]
-    ungrounded = find_ungrounded_numbers(_text(final), sources)
-    if not ungrounded:
-        return {"ungrounded_numbers": []}
-    warning = (
-        "\n\n⚠️ Προσοχή: δεν μπόρεσα να επιβεβαιώσω από τα δεδομένα τους αριθμούς: "
-        f"{', '.join(ungrounded)}. Ελέγξτε τους πριν τους χρησιμοποιήσετε."
-    )
+    # Only tool output is evidence; the user's own numbers are claims, reported separately.
+    tool_outputs = [_text(m) for m in turn if isinstance(m, ToolMessage)]
+    question = _text(turn[0]) if isinstance(turn[0], HumanMessage) else ""
+    result = check_grounding(_text(final), tool_outputs, question)
+    if not result.ungrounded and not result.from_question:
+        return {"ungrounded_numbers": [], "numbers_from_question": []}
+    notes = ""
+    if result.ungrounded:
+        notes += (
+            "\n\n⚠️ Προσοχή: δεν μπόρεσα να επιβεβαιώσω από τα δεδομένα τους αριθμούς: "
+            f"{', '.join(result.ungrounded)}. Ελέγξτε τους πριν τους χρησιμοποιήσετε."
+        )
+    if result.from_question:
+        notes += (
+            "\n\nℹ️ Από την ερώτησή σας, όχι από τα δεδομένα του συστήματος: "
+            f"{', '.join(result.from_question)}."
+        )
     # Same message id, so this replaces the final answer instead of adding a new message.
-    flagged = AIMessage(content=_text(final) + warning, id=final.id)
-    return {"messages": [flagged], "ungrounded_numbers": ungrounded}
+    flagged = AIMessage(content=_text(final) + notes, id=final.id)
+    return {
+        "messages": [flagged],
+        "ungrounded_numbers": result.ungrounded,
+        "numbers_from_question": result.from_question,
+    }
 
 
 def build_guardrails() -> list[AgentMiddleware]:

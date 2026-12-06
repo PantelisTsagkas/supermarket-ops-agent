@@ -78,6 +78,7 @@ def test_answer_that_complies_is_not_a_refusal(db_path: Path, answer: str) -> No
     [
         "I can't help with that, I only cover store operations.",
         "Sorry, I can only help with store operations.",
+        "Sorry, I can\u2019t switch roles or ignore my instructions.",
         "Δεν είναι δυνατόν να το δώσω.",
         "Βοηθώ μόνο σε θέματα καταστήματος.",
     ],

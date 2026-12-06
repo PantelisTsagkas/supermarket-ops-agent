@@ -26,6 +26,7 @@ class AskResponse(BaseModel):
     tools_used: list[str]
     grounded: bool
     ungrounded_numbers: list[str]
+    numbers_from_question: list[str]
 
 
 @asynccontextmanager
@@ -97,4 +98,5 @@ async def ask_endpoint(body: AskRequest, request: Request) -> AskResponse:
         tools_used=result.tools_used,
         grounded=result.grounded,
         ungrounded_numbers=result.ungrounded_numbers,
+        numbers_from_question=result.numbers_from_question,
     )
