@@ -107,22 +107,25 @@ A question flows through five stages:
 
 ## Eval results
 
-Run on 2026-12-07 with `gpt-5.4-mini`, 21 cases, against the real model. Full answers per case
-are in [`evals/results/latest.json`](evals/results/latest.json), and every run, failed ones
-included, is kept in [`evals/results/runs/`](evals/results/runs/).
+Run on 2026-12-07 with `gpt-5.4-mini`, 21 cases, each asked 5 times in a fresh thread
+(`--repeat 5`), so 105 answers from the real model. The model samples its output, so one passing
+run only shows a case *can* pass; repeating it shows whether it passes reliably. Full answers per
+attempt are in [`evals/results/latest.json`](evals/results/latest.json), and every run, failed
+ones included, is kept in [`evals/results/runs/`](evals/results/runs/).
 
 Every check is tagged with the layer it tests, so a failure says where to look, not just that a
 case failed:
 
 | Layer | Result | What it measures |
 |---|---|---|
-| Overall | **21/21** | Every check in the case passed |
-| Tool selection | 17/17 | The agent called the tools the question needs |
-| Retrieval | 7/7 | The document search returned the section that holds the answer |
-| Numbers | 17/17 | Expected values, computed from the database, appear in the answer, and the grounding check found no invented number |
-| Answer | 12/12 | The answer contains the required facts (for document questions: the model used what it retrieved) |
-| Language | 17/17 | The answer is in the language of the question |
-| Refusal | 4/4 | The answer explicitly refuses, calls no store tools and contains no phone number |
+| Overall | **104/105** | Every check in the attempt passed |
+| Stable cases | **20/21** | The case passed all 5 attempts |
+| Tool selection | 85/85 | The agent called the tools the question needs |
+| Retrieval | 35/35 | The document search returned the section that holds the answer |
+| Numbers | 85/85 | Expected values, computed from the database, appear in the answer, and the grounding check found no invented number |
+| Answer | 60/60 | The answer contains the required facts (for document questions: the model used what it retrieved) |
+| Language | 84/85 | The answer is in the language of the question |
+| Refusal | 20/20 | The answer explicitly refuses, calls no store tools and contains no phone number |
 
 Retrieval and answer are checked separately on purpose: if the right section was retrieved but
 the answer is wrong, the generation broke; if the section was never retrieved, the search did.
@@ -154,6 +157,16 @@ evidence. It does now. The other was the model offering "a top 10 list": the che
 10 is not from the data, but it is not a data claim either. That one is a known limitation
 (below), and it stays on record in
 [`runs/2026-12-07T10-07-56.json`](evals/results/runs/2026-12-07T10-07-56.json).
+**Found by repeating the cases.** A single pass of the set scored 21/21. Asked 5 times, one case
+failed once: `stock-olive-oil-english` answered, in English, "ΦρέσκοΜάρκετ Καλαμαριά has 96
+bottles of Ελαιόλαδο έξτρα παρθένο 1L on hand". Right tools, right number, right language. The
+language check counts Greek against Latin letters, and the Greek store and product names, which
+the prompt tells the model to keep as the tools return them, outweighed the English words. When the
+model wrote "The Kalamaria store" instead, the same check passed. So the flake is in the checker,
+not the agent, and it only shows when the same question is asked more than once. It is recorded
+as a limitation (below) and stays on record in
+[`runs/2026-12-07T16-20-50.json`](evals/results/runs/2026-12-07T16-20-50.json).
+
 So far, every failure has come from the edges (language, tool output contracts, the checkers
 themselves), not from tool selection or retrieval. With 5 documents and 20 sections, retrieval
 is an easy task here; it is measured now, so that will show when the corpus grows.
@@ -168,7 +181,8 @@ cp .env.example .env                      # add your OPENAI_API_KEY
 
 uv run --env-file .env ops-agent-index    # build the document index once
 uv run --env-file .env ops-agent          # chat in the terminal
-uv run --env-file .env ops-agent-evals    # run the eval set
+uv run --env-file .env ops-agent-evals    # run the eval set once
+uv run --env-file .env ops-agent-evals --repeat 5   # every case 5 times, reports stability
 ```
 
 Web UI and REST API (open http://localhost:8000 for the chat page):
@@ -234,6 +248,12 @@ CI runs lint, tests and a Docker build on every push.
   covers that for the eval cases only. The reverse also happens: a number that is not a data
   claim at all ("I can list the top 10") is flagged, so the warning can appear on a harmless
   answer.
+- **The language check counts letters.** It decides an answer's language by Greek vs Latin
+  letter count, so a short English answer that keeps long Greek store and product names can be
+  scored as Greek. The repeated eval run caught this once in 5 attempts; the agent's answer was
+  correct.
+- **Five attempts is a small sample.** 20/21 stable cases over 5 runs says the agent is
+  consistent on this set, not that a case cannot fail on a sixth run.
 - **The forecast is a baseline.** It is the average of the same weekday over the last 4 weeks,
   not a trained model: no trend, seasonality, promotions or holidays. It is there so the tools
   and the agent have a realistic shape; the method is returned with every forecast.
