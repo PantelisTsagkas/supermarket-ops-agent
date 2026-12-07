@@ -148,7 +148,7 @@ def data_names(db_path: Path) -> list[str]:
         names = {
             name for store in store_data.list_stores(conn) for name in (store.name, store.city)
         }
-        names.update(row[0] for row in conn.execute("SELECT name_el FROM products"))
+        names.update(product.name_el for product in store_data.list_products(conn))
     finally:
         conn.close()
     return sorted(names, key=len, reverse=True)

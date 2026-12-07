@@ -110,6 +110,11 @@ def list_stores(conn: sqlite3.Connection) -> list[Store]:
     return [Store(**dict(row)) for row in rows]
 
 
+def list_products(conn: sqlite3.Connection) -> list[Product]:
+    rows = conn.execute("SELECT * FROM products ORDER BY category, name_el").fetchall()
+    return [Product(**dict(row)) for row in rows]
+
+
 def resolve_store(conn: sqlite3.Connection, store: str) -> Store:
     """Find a store by ID ('ST01'), name or city ('Περιστέρι'). Latin spellings don't match."""
     wanted = normalise(store)

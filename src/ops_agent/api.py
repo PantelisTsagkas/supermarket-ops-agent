@@ -9,9 +9,11 @@ from fastapi.responses import FileResponse
 from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import BaseModel, Field
 
+from ops_agent import store_data
 from ops_agent.agent import ask, build_agent
 from ops_agent.config import get_settings
 from ops_agent.rate_limit import RateLimiter
+from ops_agent.seed import ensure_database
 
 INDEX_PAGE = Path(__file__).parent / "static" / "index.html"
 
@@ -27,6 +29,24 @@ class AskResponse(BaseModel):
     grounded: bool
     ungrounded_numbers: list[str]
     numbers_from_question: list[str]
+
+
+class CatalogStore(BaseModel):
+    store_id: str
+    name: str
+    city: str
+
+
+class CatalogProduct(BaseModel):
+    sku: str
+    name_el: str
+    name_en: str
+    category: str
+
+
+class Catalog(BaseModel):
+    stores: list[CatalogStore]
+    products: list[CatalogProduct]
 
 
 @asynccontextmanager
@@ -75,6 +95,29 @@ async def index() -> FileResponse:
 @app.get("/health")
 async def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/catalog", response_model=Catalog)
+async def catalog() -> Catalog:
+    """Stores and products in the demo database, for the UI's pickers.
+
+    A plain read-only query, no model call, so it is not rate limited.
+    """
+    db_path = get_settings().db_path
+    ensure_database(db_path)
+    conn = store_data.connect(db_path)
+    try:
+        stores = store_data.list_stores(conn)
+        products = store_data.list_products(conn)
+    finally:
+        conn.close()
+    return Catalog(
+        stores=[CatalogStore(store_id=s.store_id, name=s.name, city=s.city) for s in stores],
+        products=[
+            CatalogProduct(sku=p.sku, name_el=p.name_el, name_en=p.name_en, category=p.category)
+            for p in products
+        ],
+    )
 
 
 @app.post("/ask", response_model=AskResponse)
