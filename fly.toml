@@ -16,7 +16,9 @@ primary_region = "lhr"
   internal_port = 8000
   force_https = true
   # Sleep when idle and wake on the next request: billed only while running.
-  auto_stop_machines = "stop"
+  # Suspend, not stop: a cold boot takes ~9s (imports + agent/index build), longer than
+  # the proxy waits, so the first visitor after idle got a 502. Resume takes ~hundreds of ms.
+  auto_stop_machines = "suspend"
   auto_start_machines = true
   min_machines_running = 0
 
