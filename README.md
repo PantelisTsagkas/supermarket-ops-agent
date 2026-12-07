@@ -102,7 +102,7 @@ A question flows through five stages:
 | Guardrails | Input checks, PII middleware, output grounding check | `src/ops_agent/guardrails.py` |
 | Language | Detects the question's language and tells the model to answer in it | `src/ops_agent/language.py` |
 | Rate limiting | 10 questions per visitor per hour, 200 per day in total, so a public demo has a hard cost ceiling. `429` with `Retry-After` when hit | `src/ops_agent/rate_limit.py` |
-| Web UI | One static page served at `/` by FastAPI, no build step or JS framework: tool chips, citations, grounded badge, and store and product pickers filled from `/catalog` (a read-only database query, no model call) | `src/ops_agent/static/index.html` |
+| Web UI | One static page served at `/` by FastAPI, no build step or JS framework: tool chips, citations, grounded badge, and a collapsible "what's in the demo data" panel listing the stores and products, filled from `/catalog` (a read-only database query, no model call) | `src/ops_agent/static/index.html` |
 | Evals | 21 labelled cases, every check tagged by the layer it tests; expected numbers are computed from the database at run time, expected document sections are named per case | `evals/cases.jsonl`, `src/ops_agent/evals.py` |
 
 ## Eval results

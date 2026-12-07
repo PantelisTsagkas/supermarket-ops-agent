@@ -102,14 +102,25 @@
 
   footer { background: #fff; border-top: 1px solid var(--line); }
   .composer { max-width: 880px; margin: 0 auto; padding: 14px 20px 16px; }
-  .pickers { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
-  .pickers select {
-    flex: 1; min-width: 200px; font: 500 13px var(--sans); color: var(--text);
-    background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px;
-    cursor: pointer;
+  .catalog {
+    margin-bottom: 10px; font-size: 13px; border: 1px solid var(--line); border-radius: 8px;
+    background: #fff;
   }
-  .pickers select:focus { outline: none; border-color: var(--burgundy); }
-  .pickers[hidden] { display: none; }
+  .catalog[hidden] { display: none; }
+  .catalog summary {
+    cursor: pointer; padding: 6px 12px; font-weight: 600; color: var(--green);
+  }
+  .catalog .body {
+    max-height: 240px; overflow-y: auto; padding: 4px 14px 12px; border-top: 1px dashed var(--line);
+  }
+  .catalog h3 {
+    font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.5px;
+    color: var(--muted); margin: 10px 0 4px;
+  }
+  .catalog ul { list-style: none; columns: 2 260px; column-gap: 24px; }
+  .catalog li { break-inside: avoid; margin-bottom: 2px; }
+  .catalog .en { color: var(--muted); }
+  .catalog .note { color: var(--muted); font-size: 12px; margin-top: 10px; }
   .examples { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
   .examples button {
     font: 600 12.5px var(--sans); color: var(--green); background: #fff;
@@ -161,14 +172,10 @@
 
   <footer>
     <div class="composer">
-      <div class="pickers" id="pickers" hidden>
-        <select id="store-picker" aria-label="Κατάστημα / Store">
-          <option value="">Κατάστημα / Store...</option>
-        </select>
-        <select id="product-picker" aria-label="Προϊόν / Product">
-          <option value="">Προϊόν / Product...</option>
-        </select>
-      </div>
+      <details class="catalog" id="catalog" hidden>
+        <summary>Τι υπάρχει στη demo / What's in the demo data</summary>
+        <div class="body" id="catalog-body"></div>
+      </details>
       <div class="examples" id="examples"></div>
       <form id="form">
         <textarea id="question" maxlength="2000" placeholder="Ρώτα κάτι για το κατάστημα..." autofocus></textarea>
@@ -314,56 +321,33 @@
     input.focus();
   });
 
-  // Store and product pickers: show what is in the demo database and insert the exact name
-  // into the question, so nobody has to guess or type Greek product names.
-  function insertIntoQuestion(text) {
-    const start = input.selectionStart ?? input.value.length;
-    const end = input.selectionEnd ?? input.value.length;
-    const before = input.value.slice(0, start);
-    const after = input.value.slice(end);
-    const spaceBefore = before && !/\s$/.test(before) ? " " : "";
-    const spaceAfter = after && !/^\s/.test(after) ? " " : "";
-    input.value = before + spaceBefore + text + spaceAfter + after;
-    const caret = (before + spaceBefore + text).length;
-    input.focus();
-    input.setSelectionRange(caret, caret);
-  }
-
-  function addOption(parent, value, label) {
-    const option = document.createElement("option");
-    option.value = value;
-    option.textContent = label;
-    parent.appendChild(option);
-  }
-
-  const storePicker = document.getElementById("store-picker");
-  const productPicker = document.getElementById("product-picker");
-  for (const picker of [storePicker, productPicker]) {
-    picker.addEventListener("change", () => {
-      if (picker.value) insertIntoQuestion(picker.value);
-      picker.value = "";
-    });
+  // Demo-only reference: visitors don't know the simulated data, so show what exists.
+  // Read-only on purpose: people ask in their own words, and English product names work too.
+  function listSection(title, items) {
+    const lis = items.map(([name, detail]) =>
+      `<li>${escapeHtml(name)} <span class="en">${escapeHtml(detail)}</span></li>`).join("");
+    return `<h3>${escapeHtml(title)}</h3><ul>${lis}</ul>`;
   }
 
   fetch("/catalog")
     .then((r) => r.ok ? r.json() : Promise.reject())
     .then((catalog) => {
-      for (const store of catalog.stores) {
-        addOption(storePicker, store.name, `${store.name} (${store.city})`);
-      }
-      const groups = new Map();
+      const sections = [listSection(
+        "Καταστήματα / Stores",
+        catalog.stores.map((s) => [s.name, `${s.store_id} · ${s.city}`]),
+      )];
+      const byCategory = new Map();
       for (const product of catalog.products) {
-        if (!groups.has(product.category)) {
-          const group = document.createElement("optgroup");
-          group.label = product.category;
-          productPicker.appendChild(group);
-          groups.set(product.category, group);
-        }
-        addOption(groups.get(product.category), product.name_el, `${product.name_el} · ${product.name_en}`);
+        if (!byCategory.has(product.category)) byCategory.set(product.category, []);
+        byCategory.get(product.category).push([product.name_el, product.name_en]);
       }
-      document.getElementById("pickers").hidden = false;
+      for (const [category, items] of byCategory) sections.push(listSection(category, items));
+      sections.push('<p class="note">Demo data. Today is fixed at 2026-11-30, so "this week" '
+        + "means the 7 days from that date. Ask in Greek or English, English product names work too.</p>");
+      document.getElementById("catalog-body").innerHTML = sections.join("");
+      document.getElementById("catalog").hidden = false;
     })
-    .catch(() => {});  // without the catalog the chat still works, just without pickers
+    .catch(() => {});  // without the catalog the chat still works, just without this panel
 
   fetch("/health")
     .then((r) => r.ok ? r.json() : Promise.reject())
