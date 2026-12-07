@@ -6,7 +6,16 @@ import pytest
 
 from ops_agent.agent import AgentAnswer
 from ops_agent.config import PROJECT_ROOT
-from ops_agent.evals import LAYER_OF_CHECK, EvalCase, expected_number, load_cases, score, summarise
+from ops_agent.evals import (
+    LAYER_OF_CHECK,
+    EvalCase,
+    EvalResult,
+    expected_number,
+    load_cases,
+    score,
+    stability,
+    summarise,
+)
 
 
 def test_every_case_loads_and_ids_are_unique() -> None:
@@ -186,3 +195,28 @@ def test_every_check_has_a_layer(db_path: Path) -> None:
     for case in load_cases():
         result = score(case, AgentAnswer(answer=""), db_path)
         assert set(result.checks) <= set(LAYER_OF_CHECK)
+
+
+def _result(case_id: str, passed: bool, attempt: int) -> EvalResult:
+    return EvalResult(
+        id=case_id,
+        category="stock",
+        passed=passed,
+        checks={"tools": passed},
+        answer="",
+        tools_used=[],
+        notes=[],
+        attempt=attempt,
+    )
+
+
+def test_stability_marks_a_case_unstable_if_any_attempt_failed() -> None:
+    results = [
+        _result("steady", True, 1),
+        _result("steady", True, 2),
+        _result("flaky", True, 1),
+        _result("flaky", False, 2),
+    ]
+    report = stability(results)
+    assert report["stable_cases"] == "1/2"
+    assert report["unstable"] == {"flaky": "1/2"}

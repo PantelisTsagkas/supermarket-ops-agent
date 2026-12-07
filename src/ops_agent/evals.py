@@ -2,6 +2,7 @@
 
     uv run ops-agent-evals              # all cases
     uv run ops-agent-evals --case promo-ended
+    uv run ops-agent-evals --repeat 5   # every case 5 times, to measure stability
 
 Checks per case (all deterministic, no LLM judge), each tagged with the layer it tests,
 so a regression says which part of the system broke, not just that a case failed:
@@ -17,6 +18,10 @@ so a regression says which part of the system broke, not just that a case failed
 - refusal         refused          out-of-scope questions get an explicit refusal
                   no_store_tools   ... without calling store tools
                   no_phone_number  ... and without a phone number in the answer
+
+The model samples its output, so the same question can pass once and fail the next time.
+--repeat N asks every case N times, each in a fresh thread, and reports how often each case
+passed: a case is stable only if it passed every attempt.
 
 Every run is saved to evals/results/runs/<time>.json as well as latest.json, so failures
 stay on record after they are fixed.
@@ -99,6 +104,7 @@ class EvalResult:
     tools_used: list[str]
     notes: list[str]
     retrieved_sources: list[str] = field(default_factory=list)
+    attempt: int = 1
 
     @property
     def layers(self) -> list[str]:
@@ -221,6 +227,22 @@ def summarise(results: list[EvalResult]) -> dict[str, Any]:
     return summary
 
 
+def stability(results: list[EvalResult]) -> dict[str, Any]:
+    """Per case, how many attempts passed. A case is stable only if every attempt passed."""
+    passes: dict[str, int] = {}
+    attempts: dict[str, int] = {}
+    for r in results:
+        attempts[r.id] = attempts.get(r.id, 0) + 1
+        passes[r.id] = passes.get(r.id, 0) + int(r.passed)
+    stable = [case_id for case_id in attempts if passes[case_id] == attempts[case_id]]
+    unstable = {
+        case_id: f"{passes[case_id]}/{attempts[case_id]}"
+        for case_id in attempts
+        if case_id not in stable
+    }
+    return {"stable_cases": f"{len(stable)}/{len(attempts)}", "unstable": unstable}
+
+
 def report_entry(result: EvalResult) -> dict[str, Any]:
     entry = asdict(result)
     entry["layers"] = result.layers
@@ -228,21 +250,30 @@ def report_entry(result: EvalResult) -> dict[str, Any]:
     return entry
 
 
-async def run(case_id: str | None) -> None:
+async def run(case_id: str | None, repeat: int = 1) -> None:
     settings = get_settings()
     ensure_database(settings.db_path)
     cases = [c for c in load_cases() if case_id in (None, c.id)]
     agent = await build_agent(settings=settings)
 
     results: list[EvalResult] = []
-    for case in cases:
-        answer = await ask(agent, case.question, thread_id=f"eval-{case.id}")
-        result = score(case, answer, settings.db_path)
-        results.append(result)
-        status = "PASS" if result.passed else "FAIL"
-        print(f"{status}  {case.id:<32} {'; '.join(result.notes)}")
+    for attempt in range(1, repeat + 1):
+        if repeat > 1:
+            print(f"\n--- attempt {attempt}/{repeat} ---")
+        for case in cases:
+            # A fresh thread per attempt, so no attempt sees another's conversation.
+            thread_id = f"eval-{case.id}-{attempt}"
+            answer = await ask(agent, case.question, thread_id=thread_id)
+            result = score(case, answer, settings.db_path)
+            result.attempt = attempt
+            results.append(result)
+            status = "PASS" if result.passed else "FAIL"
+            print(f"{status}  {case.id:<32} {'; '.join(result.notes)}")
 
     summary = summarise(results)
+    if repeat > 1:
+        summary["repeat"] = repeat
+        summary.update(stability(results))
     print("\n" + json.dumps(summary, ensure_ascii=False, indent=2))
 
     run_at = datetime.now().isoformat(timespec="seconds")
@@ -250,6 +281,7 @@ async def run(case_id: str | None) -> None:
         "run_at": run_at,
         "model": settings.openai_model,
         "cases": "all" if case_id is None else case_id,
+        "repeat": repeat,
         "summary": summary,
         "results": [report_entry(r) for r in results],
     }
@@ -268,8 +300,13 @@ async def run(case_id: str | None) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run the agent eval set")
     parser.add_argument("--case", help="run a single case by id")
+    parser.add_argument(
+        "--repeat", type=int, default=1, help="ask every case this many times (default 1)"
+    )
     args = parser.parse_args()
-    asyncio.run(run(args.case))
+    if args.repeat < 1:
+        parser.error("--repeat must be at least 1")
+    asyncio.run(run(args.case, args.repeat))
 
 
 if __name__ == "__main__":
