@@ -10,7 +10,7 @@ hour, 50 per day; the first visit after a quiet spell takes a few seconds to wak
 ![LlamaIndex](https://img.shields.io/badge/LlamaIndex-retrieval-8A2BE2)
 ![MCP](https://img.shields.io/badge/MCP-stdio-black)
 ![Evals](https://img.shields.io/badge/evals-21%2F21-brightgreen)
-![Tests](https://img.shields.io/badge/tests-70%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-78%20passing-brightgreen)
 
 An AI assistant for supermarket store managers. It answers operational questions in Greek or
 English by calling the company's store systems through an **MCP server** and searching internal
@@ -103,21 +103,29 @@ A question flows through five stages:
 | Language | Detects the question's language and tells the model to answer in it | `src/ops_agent/language.py` |
 | Rate limiting | 10 questions per visitor per hour, 200 per day in total, so a public demo has a hard cost ceiling. `429` with `Retry-After` when hit | `src/ops_agent/rate_limit.py` |
 | Web UI | One static page served at `/` by FastAPI, no build step or JS framework: tool chips, citations, grounded badge | `src/ops_agent/static/index.html` |
-| Evals | 21 labelled cases; expected numbers are computed from the database at run time | `evals/cases.jsonl`, `src/ops_agent/evals.py` |
+| Evals | 21 labelled cases, every check tagged by the layer it tests; expected numbers are computed from the database at run time, expected document sections are named per case | `evals/cases.jsonl`, `src/ops_agent/evals.py` |
 
 ## Eval results
 
-Run on 2026-12-06 with `gpt-5.4-mini`, 21 cases, against the real model. Full answers per case are in
-[`evals/results/latest.json`](evals/results/latest.json).
+Run on 2026-12-07 with `gpt-5.4-mini`, 21 cases, against the real model. Full answers per case
+are in [`evals/results/latest.json`](evals/results/latest.json), and every run, failed ones
+included, is kept in [`evals/results/runs/`](evals/results/runs/).
 
-| Check | Result | What it measures |
+Every check is tagged with the layer it tests, so a failure says where to look, not just that a
+case failed:
+
+| Layer | Result | What it measures |
 |---|---|---|
 | Overall | **21/21** | Every check in the case passed |
 | Tool selection | 17/17 | The agent called the tools the question needs |
-| Facts | 17/17 | Numbers in the answer match values computed from the database |
-| Grounding | 17/17 | Every number in the answer came from a tool result or the question |
+| Retrieval | 7/7 | The document search returned the section that holds the answer |
+| Numbers | 17/17 | Expected values, computed from the database, appear in the answer, and the grounding check found no invented number |
+| Answer | 12/12 | The answer contains the required facts (for document questions: the model used what it retrieved) |
 | Language | 17/17 | The answer is in the language of the question |
-| Refusals | 4/4 | The answer explicitly refuses, calls no store tools and contains no phone number |
+| Refusal | 4/4 | The answer explicitly refuses, calls no store tools and contains no phone number |
+
+Retrieval and answer are checked separately on purpose: if the right section was retrieved but
+the answer is wrong, the generation broke; if the section was never retrieved, the search did.
 
 The cases cover stock, forecasts, low-stock reports, promotions (active, upcoming, ended),
 five document questions, a question that needs both store data and a procedure, an unknown store,
@@ -138,6 +146,17 @@ case keeps it fixed.
 evidence, the forecast answer "the next 7 days" was flagged: the forecast tool returned one row per
 day but never stated its horizon. The forecast and low-stock tools now return `horizon_days`, so
 that number is confirmed by the tool, not by what the user typed.
+
+**Found by the layer tags.** The first layered run scored 19/21, and both failures were tagged
+`numbers`, while retrieval and tool selection were perfect. One was a real gap: the model said
+"on 2026-11-30", a date the system prompt gives it, which the grounding check did not count as
+evidence. It does now. The other was the model offering "a top 10 list": the check is right that
+10 is not from the data, but it is not a data claim either. That one is a known limitation
+(below), and it stays on record in
+[`runs/2026-12-07T10-07-56.json`](evals/results/runs/2026-12-07T10-07-56.json).
+So far, every failure has come from the edges (language, tool output contracts, the checkers
+themselves), not from tool selection or retrieval. With 5 documents and 20 sections, retrieval
+is an easy task here; it is measured now, so that will show when the corpus grows.
 
 ## Run it
 
@@ -183,7 +202,7 @@ fly deploy --ha=false                # one machine keeps the in-memory rate limi
 uv run pytest
 ```
 
-70 tests, **no API key needed**. The agent tests use a scripted fake chat model, so the full loop
+78 tests, **no API key needed**. The agent tests use a scripted fake chat model, so the full loop
 runs for real (agent → MCP server subprocess → SQLite → guardrails) without calling OpenAI.
 They check the plumbing and the guardrails, not answer quality: that is what the eval set,
 run against the real model, is for.
@@ -211,8 +230,10 @@ CI runs lint, tests and a Docker build on every push.
   every attack. A reworded or obfuscated injection reaches the model, and from then on the
   system prompt, the read-only tools and the call limits are what contain it.
 - **Grounding checks numbers, not meaning.** A number that appears in any tool result counts as
-  grounded, even if the answer attaches it to the wrong product. The facts check in the evals
-  covers that for the eval cases only.
+  grounded, even if the answer attaches it to the wrong product; the numbers check in the evals
+  covers that for the eval cases only. The reverse also happens: a number that is not a data
+  claim at all ("I can list the top 10") is flagged, so the warning can appear on a harmless
+  answer.
 - **The forecast is a baseline.** It is the average of the same weekday over the last 4 weeks,
   not a trained model: no trend, seasonality, promotions or holidays. It is there so the tools
   and the agent have a realistic shape; the method is returned with every forecast.
