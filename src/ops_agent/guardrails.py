@@ -5,8 +5,10 @@
 2. PII redaction: emails, card numbers and Greek mobile numbers are masked before the
    question reaches the model (LangChain's built-in PIIMiddleware).
 3. Grounding check: every number in the final answer must appear in what the tools
-   returned during this turn. LLMs are good at sounding sure about numbers they made up,
-   and in a supermarket a wrong stock number means a wrong order. A number found only in
+   returned during this turn, or in the system's reference date (the system prompt tells the
+   model what "today" is, so a date like 2026-11-30 is system data). LLMs are good at
+   sounding sure about numbers they made up, and in a supermarket a wrong stock number
+   means a wrong order. A number found only in
    the user's question is not counted as verified: it gets a note saying it came from the
    question, so "we have 500 units, right?" is never silently confirmed, while "the fridge
    shows 7 degrees" can still be repeated back without a false alarm. A number found in
@@ -26,6 +28,8 @@ from langchain.agents.middleware import (
 )
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from langgraph.runtime import Runtime
+
+from ops_agent.config import DATA_AS_OF
 
 MAX_INPUT_CHARS = 2000
 
@@ -160,6 +164,8 @@ def grounding_guardrail(state: OpsAgentState, runtime: Runtime) -> dict[str, Any
         return None
     # Only tool output is evidence; the user's own numbers are claims, reported separately.
     tool_outputs = [_text(m) for m in turn if isinstance(m, ToolMessage)]
+    # The system prompt gives the model today's date; that is system data, not a guess.
+    tool_outputs.append(DATA_AS_OF.isoformat())
     question = _text(turn[0]) if isinstance(turn[0], HumanMessage) else ""
     result = check_grounding(_text(final), tool_outputs, question)
     if not result.ungrounded and not result.from_question:

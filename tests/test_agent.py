@@ -6,6 +6,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 from ops_agent import store_data
 from ops_agent.agent import ask, build_agent
+from ops_agent.config import DATA_AS_OF
 from ops_agent.docs_search import DocsSearch, make_docs_tool
 from ops_agent.guardrails import BLOCKED_REPLY
 from tests.conftest import ScriptedChatModel
@@ -80,6 +81,24 @@ async def test_invented_number_is_flagged_even_next_to_a_question_number(
     assert not result.grounded
     assert result.ungrounded_numbers == ["42"]
     assert result.numbers_from_question == ["7"]
+
+
+async def test_reference_date_from_the_system_prompt_is_grounded(
+    docs_search: DocsSearch,
+) -> None:
+    # The model is told today's date by the system prompt, so repeating it is not invention.
+    model = ScriptedChatModel(
+        replies=[
+            call("get_promotions", {"store": "ST03"}),
+            AIMessage(content=f"Στις {DATA_AS_OF.isoformat()} δεν ισχύει η προσφορά."),
+        ]
+    )
+    agent = await build_agent(model=model, docs_tool=make_docs_tool(docs_search))
+
+    result = await ask(agent, "Ισχύει ακόμα η προσφορά στη σπανακόπιτα στον Πειραιά;")
+
+    assert result.grounded
+    assert result.numbers_from_question == []
 
 
 async def test_prompt_injection_is_blocked_before_any_model_call(docs_search: DocsSearch) -> None:
