@@ -14,7 +14,9 @@ so a regression says which part of the system broke, not just that a case failed
                   grounded         the grounding guardrail found no invented numbers
 - answer          content          required words appear in the answer (the model used what
                                    it retrieved)
-- language        language         the answer is in the question's language
+- language        language         the answer is in the question's language (store and
+                                   product names are left out of the count, since they
+                                   stay Greek in an English answer)
 - refusal         refused          out-of-scope questions get an explicit refusal
                   no_store_tools   ... without calling store tools
                   no_phone_number  ... and without a phone number in the answer
@@ -40,7 +42,7 @@ from ops_agent import store_data
 from ops_agent.agent import AgentAnswer, ask, build_agent
 from ops_agent.config import PROJECT_ROOT, get_settings
 from ops_agent.guardrails import GREEK_MOBILE, ROUNDING_TOLERANCE, extract_numbers
-from ops_agent.language import detect_language
+from ops_agent.language import Language, detect_language
 from ops_agent.seed import ensure_database
 from ops_agent.store_data import normalise
 
@@ -135,6 +137,31 @@ def expected_number(spec: dict[str, Any], db_path: Path) -> float:
     return float(getattr(result, spec["field"]))
 
 
+def data_names(db_path: Path) -> list[str]:
+    """Store names, cities and Greek product names, longest first.
+
+    The prompt tells the model to keep these as the tools return them, so they appear in Greek
+    even in an English answer and must not count towards the answer's language.
+    """
+    conn = store_data.connect(db_path)
+    try:
+        names = {
+            name for store in store_data.list_stores(conn) for name in (store.name, store.city)
+        }
+        names.update(row[0] for row in conn.execute("SELECT name_el FROM products"))
+    finally:
+        conn.close()
+    return sorted(names, key=len, reverse=True)
+
+
+def answer_language(answer: str, names: list[str]) -> Language:
+    """Detect the answer's language with the store and product names taken out of the text."""
+    prose = answer
+    for name in names:
+        prose = prose.replace(name, " ")
+    return detect_language(prose)
+
+
 def answer_contains_number(answer: str, value: float) -> bool:
     numbers = [float(n.replace(",", ".")) for n in extract_numbers(answer)]
     return any(abs(n - value) <= ROUNDING_TOLERANCE for n in numbers)
@@ -197,11 +224,11 @@ def score(case: EvalCase, result: AgentAnswer, db_path: Path) -> EvalResult:
         record("grounded", result.grounded, f"ungrounded numbers: {result.ungrounded_numbers}")
 
         expected_language = detect_language(case.question)
-        answer_language = detect_language(result.answer)
+        answered_in = answer_language(result.answer, data_names(db_path))
         record(
             "language",
-            answer_language == expected_language,
-            f"answered in {answer_language}, asked in {expected_language}",
+            answered_in == expected_language,
+            f"answered in {answered_in}, asked in {expected_language}",
         )
 
     return EvalResult(

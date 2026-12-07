@@ -10,6 +10,8 @@ from ops_agent.evals import (
     LAYER_OF_CHECK,
     EvalCase,
     EvalResult,
+    answer_language,
+    data_names,
     expected_number,
     load_cases,
     score,
@@ -220,3 +222,16 @@ def test_stability_marks_a_case_unstable_if_any_attempt_failed() -> None:
     report = stability(results)
     assert report["stable_cases"] == "1/2"
     assert report["unstable"] == {"flaky": "1/2"}
+
+
+def test_greek_names_in_an_english_answer_do_not_make_it_greek(db_path: Path) -> None:
+    # The answer that failed the language check in the 5x repeated run on 2026-12-07.
+    names = data_names(db_path)
+    answer = "ΦρέσκοΜάρκετ Καλαμαριά has 96 bottles of Ελαιόλαδο έξτρα παρθένο 1L on hand."
+    assert answer_language(answer, names) == "en"
+
+
+def test_greek_prose_around_names_is_still_greek(db_path: Path) -> None:
+    names = data_names(db_path)
+    answer = "Το ΦρέσκοΜάρκετ Καλαμαριά έχει 96 μπουκάλια Ελαιόλαδο έξτρα παρθένο 1L σε απόθεμα."
+    assert answer_language(answer, names) == "el"
