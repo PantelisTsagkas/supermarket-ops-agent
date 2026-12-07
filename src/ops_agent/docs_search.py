@@ -7,6 +7,7 @@ then uses this as one of its tools, next to the MCP store tools.
 Build the index once (it costs a few embedding calls) with:  uv run ops-agent-index
 """
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -24,6 +25,9 @@ from llama_index.core.schema import BaseNode
 from ops_agent.config import Settings, get_settings
 
 TOP_K = 3
+
+# The label format_hits puts above each chunk, e.g. [psychri-alysida.md › Έλεγχοι].
+SOURCE_LABEL = re.compile(r"^\[(?P<source>[^\]\n]+?) › (?P<section>[^\]\n]+)\]$", re.MULTILINE)
 
 # File metadata that should not be mixed into the text we embed.
 EXCLUDED_METADATA = ["file_path", "file_type", "file_size", "creation_date", "last_modified_date"]
@@ -98,6 +102,18 @@ def format_hits(hits: list[DocHit]) -> str:
         return "No matching internal documents found."
     blocks = [f"[{hit.source} › {hit.section}]\n{hit.text}" for hit in hits]
     return "\n\n---\n\n".join(blocks)
+
+
+def parse_source_labels(tool_output: str) -> list[str]:
+    """Read the "file › section" labels back out of a search_internal_docs result.
+
+    Args:
+        tool_output: Text returned by the docs tool, as built by format_hits.
+
+    Returns:
+        Labels like "psychri-alysida.md › Έλεγχοι", in the order they were returned.
+    """
+    return [f"{m['source']} › {m['section']}" for m in SOURCE_LABEL.finditer(tool_output)]
 
 
 def make_docs_tool(docs_search: DocsSearch) -> BaseTool:

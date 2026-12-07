@@ -23,7 +23,12 @@ from langchain_mcp_adapters.client import MultiServerMCPClient
 from langgraph.checkpoint.base import BaseCheckpointSaver
 
 from ops_agent.config import DATA_AS_OF, Settings, get_settings
-from ops_agent.docs_search import DocsSearch, load_or_build_index, make_docs_tool
+from ops_agent.docs_search import (
+    DocsSearch,
+    load_or_build_index,
+    make_docs_tool,
+    parse_source_labels,
+)
 from ops_agent.guardrails import OpsAgentState, build_guardrails, current_turn
 from ops_agent.language import build_language_middleware
 
@@ -51,6 +56,8 @@ class AgentAnswer:
     tools_used: list[str] = field(default_factory=list)
     ungrounded_numbers: list[str] = field(default_factory=list)
     numbers_from_question: list[str] = field(default_factory=list)
+    # "file › section" labels the document search returned this turn, for retrieval evals.
+    retrieved_sources: list[str] = field(default_factory=list)
 
     @property
     def grounded(self) -> bool:
@@ -111,11 +118,18 @@ def summarise_turn(state: dict[str, Any]) -> AgentAnswer:
     final = turn[-1]
     answer = final.content if isinstance(final, AIMessage) else ""
     tools_used = [m.name for m in turn if isinstance(m, ToolMessage) and m.name]
+    retrieved_sources: list[str] = []
+    for message in turn:
+        if isinstance(message, ToolMessage) and message.name == "search_internal_docs":
+            for label in parse_source_labels(str(message.content)):
+                if label not in retrieved_sources:
+                    retrieved_sources.append(label)
     return AgentAnswer(
         answer=answer if isinstance(answer, str) else str(answer),
         tools_used=tools_used,
         ungrounded_numbers=list(state.get("ungrounded_numbers", [])),
         numbers_from_question=list(state.get("numbers_from_question", [])),
+        retrieved_sources=retrieved_sources,
     )
 
 

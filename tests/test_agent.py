@@ -121,6 +121,7 @@ async def test_docs_tool_returns_cited_sections(docs_search: DocsSearch) -> None
     assert result.grounded
     tool_output = str(model.calls[1][-1].content)
     assert "[psychri-alysida.md › Τι κάνουμε σε απόκλιση]" in tool_output
+    assert "psychri-alysida.md › Τι κάνουμε σε απόκλιση" in result.retrieved_sources
 
 
 async def test_english_question_tells_the_model_to_answer_in_english(

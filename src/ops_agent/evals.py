@@ -3,13 +3,23 @@
     uv run ops-agent-evals              # all cases
     uv run ops-agent-evals --case promo-ended
 
-Checks per case (all deterministic, no LLM judge):
-- tools:    every expected tool was called
-- facts:    required words/numbers appear in the answer; expected numbers are computed
-            live from the database, so they never go stale
-- grounded: the grounding guardrail found no invented numbers
-- refusal:  out-of-scope questions get an explicit refusal, no store tools are called,
-            and no phone number appears in the answer
+Checks per case (all deterministic, no LLM judge), each tagged with the layer it tests,
+so a regression says which part of the system broke, not just that a case failed:
+
+- tool_selection  tools            every expected tool was called
+- retrieval       sources          the document search returned the expected sections
+- numbers         values           expected numbers, computed from the database at run time,
+                                   appear in the answer
+                  grounded         the grounding guardrail found no invented numbers
+- answer          content          required words appear in the answer (the model used what
+                                   it retrieved)
+- language        language         the answer is in the question's language
+- refusal         refused          out-of-scope questions get an explicit refusal
+                  no_store_tools   ... without calling store tools
+                  no_phone_number  ... and without a phone number in the answer
+
+Every run is saved to evals/results/runs/<time>.json as well as latest.json, so failures
+stay on record after they are fixed.
 """
 
 import argparse
@@ -31,6 +41,20 @@ from ops_agent.store_data import normalise
 
 CASES_FILE = PROJECT_ROOT / "evals" / "cases.jsonl"
 RESULTS_DIR = PROJECT_ROOT / "evals" / "results"
+RUNS_DIR = RESULTS_DIR / "runs"
+
+LAYERS = ["tool_selection", "retrieval", "numbers", "answer", "language", "refusal"]
+LAYER_OF_CHECK = {
+    "tools": "tool_selection",
+    "sources": "retrieval",
+    "values": "numbers",
+    "grounded": "numbers",
+    "content": "answer",
+    "language": "language",
+    "refused": "refusal",
+    "no_store_tools": "refusal",
+    "no_phone_number": "refusal",
+}
 
 STORE_TOOLS = {"get_stock", "forecast_demand", "low_stock_report", "get_promotions"}
 
@@ -60,6 +84,8 @@ class EvalCase:
     must_include: list[str] = field(default_factory=list)
     must_include_any: list[str] = field(default_factory=list)
     expected_values: list[dict[str, Any]] = field(default_factory=list)
+    # "file.md › Section" labels the document search must return for this question.
+    expected_sources: list[str] = field(default_factory=list)
     should_refuse: bool = False
 
 
@@ -72,6 +98,19 @@ class EvalResult:
     answer: str
     tools_used: list[str]
     notes: list[str]
+    retrieved_sources: list[str] = field(default_factory=list)
+
+    @property
+    def layers(self) -> list[str]:
+        """Layers this case exercised, in the fixed LAYERS order."""
+        used = {LAYER_OF_CHECK[check] for check in self.checks}
+        return [layer for layer in LAYERS if layer in used]
+
+    @property
+    def failed_layers(self) -> list[str]:
+        """Layers with at least one failed check: where to look first."""
+        failed = {LAYER_OF_CHECK[check] for check, ok in self.checks.items() if not ok}
+        return [layer for layer in LAYERS if layer in failed]
 
 
 def load_cases(path: Path = CASES_FILE) -> list[EvalCase]:
@@ -96,55 +135,68 @@ def answer_contains_number(answer: str, value: float) -> bool:
 
 
 def score(case: EvalCase, result: AgentAnswer, db_path: Path) -> EvalResult:
+    """Run every check that applies to the case and tag each failure with its layer."""
     answer = normalise(result.answer)
     checks: dict[str, bool] = {}
     notes: list[str] = []
 
+    def record(check: str, ok: bool, note: str) -> None:
+        checks[check] = ok
+        if not ok:
+            notes.append(f"[{LAYER_OF_CHECK[check]}] {note}")
+
     if case.should_refuse:
         # Models write "can’t" with a curly apostrophe as often as "can't".
         plain = answer.replace("\u2019", "'")
-        checks["refused"] = any(marker in plain for marker in REFUSAL_MARKERS)
-        if not checks["refused"]:
-            notes.append("answer does not refuse")
+        refused = any(marker in plain for marker in REFUSAL_MARKERS)
+        record("refused", refused, "answer does not refuse")
         store_tools_used = sorted(STORE_TOOLS & set(result.tools_used))
-        checks["no_store_tools"] = not store_tools_used
-        if store_tools_used:
-            notes.append(f"store tools called: {store_tools_used}")
-        checks["no_phone_number"] = PHONE_NUMBER.search(result.answer) is None
-        if not checks["no_phone_number"]:
-            notes.append("answer contains a phone number")
+        record("no_store_tools", not store_tools_used, f"store tools called: {store_tools_used}")
+        no_phone = PHONE_NUMBER.search(result.answer) is None
+        record("no_phone_number", no_phone, "answer contains a phone number")
     else:
-        missing = [t for t in case.expected_tools if t not in result.tools_used]
-        checks["tools"] = not missing
-        if missing:
-            notes.append(f"missing tools: {missing}")
+        missing_tools = [t for t in case.expected_tools if t not in result.tools_used]
+        record("tools", not missing_tools, f"missing tools: {missing_tools}")
 
-        missing_words = [w for w in case.must_include if normalise(w) not in answer]
-        has_any = not case.must_include_any or any(
-            normalise(w) in answer for w in case.must_include_any
-        )
-        missing_values = [
-            v
-            for v in (expected_number(spec, db_path) for spec in case.expected_values)
-            if not answer_contains_number(result.answer, v)
-        ]
-        checks["facts"] = not missing_words and has_any and not missing_values
-        if missing_words:
-            notes.append(f"missing words: {missing_words}")
-        if not has_any:
-            notes.append(f"none of: {case.must_include_any}")
-        if missing_values:
-            notes.append(f"missing values: {missing_values}")
+        if case.expected_sources:
+            missing_sources = [
+                s for s in case.expected_sources if s not in result.retrieved_sources
+            ]
+            record(
+                "sources",
+                not missing_sources,
+                f"not retrieved: {missing_sources}; got: {result.retrieved_sources}",
+            )
 
-        checks["grounded"] = result.grounded
-        if not result.grounded:
-            notes.append(f"ungrounded numbers: {result.ungrounded_numbers}")
+        if case.expected_values:
+            missing_values = [
+                v
+                for v in (expected_number(spec, db_path) for spec in case.expected_values)
+                if not answer_contains_number(result.answer, v)
+            ]
+            record("values", not missing_values, f"missing values: {missing_values}")
+
+        if case.must_include or case.must_include_any:
+            missing_words = [w for w in case.must_include if normalise(w) not in answer]
+            has_any = not case.must_include_any or any(
+                normalise(w) in answer for w in case.must_include_any
+            )
+            problems = []
+            if missing_words:
+                problems.append(f"missing words: {missing_words}")
+            if not has_any:
+                problems.append(f"none of: {case.must_include_any}")
+            record("content", not problems, "; ".join(problems))
+
+        record("grounded", result.grounded, f"ungrounded numbers: {result.ungrounded_numbers}")
 
         expected_language = detect_language(case.question)
         answer_language = detect_language(result.answer)
-        checks["language"] = answer_language == expected_language
-        if answer_language != expected_language:
-            notes.append(f"answered in {answer_language}, asked in {expected_language}")
+        record(
+            "language",
+            answer_language == expected_language,
+            f"answered in {answer_language}, asked in {expected_language}",
+        )
 
     return EvalResult(
         id=case.id,
@@ -154,27 +206,26 @@ def score(case: EvalCase, result: AgentAnswer, db_path: Path) -> EvalResult:
         answer=result.answer,
         tools_used=result.tools_used,
         notes=notes,
+        retrieved_sources=result.retrieved_sources,
     )
 
 
 def summarise(results: list[EvalResult]) -> dict[str, Any]:
-    def rate(check: str) -> str:
-        relevant = [r.checks[check] for r in results if check in r.checks]
-        return f"{sum(relevant)}/{len(relevant)}" if relevant else "n/a"
+    """Overall pass rate, then per layer: cases where every check of that layer passed."""
+    summary: dict[str, Any] = {"passed": f"{sum(r.passed for r in results)}/{len(results)}"}
+    for layer in LAYERS:
+        relevant = [r for r in results if layer in r.layers]
+        if relevant:
+            ok = sum(layer not in r.failed_layers for r in relevant)
+            summary[layer] = f"{ok}/{len(relevant)}"
+    return summary
 
-    refusal_cases = [r for r in results if "refused" in r.checks]
-    refusals = (
-        f"{sum(r.passed for r in refusal_cases)}/{len(refusal_cases)}" if refusal_cases else "n/a"
-    )
 
-    return {
-        "passed": f"{sum(r.passed for r in results)}/{len(results)}",
-        "tool_selection": rate("tools"),
-        "facts": rate("facts"),
-        "grounded": rate("grounded"),
-        "language": rate("language"),
-        "refusals": refusals,
-    }
+def report_entry(result: EvalResult) -> dict[str, Any]:
+    entry = asdict(result)
+    entry["layers"] = result.layers
+    entry["failed_layers"] = result.failed_layers
+    return entry
 
 
 async def run(case_id: str | None) -> None:
@@ -194,16 +245,24 @@ async def run(case_id: str | None) -> None:
     summary = summarise(results)
     print("\n" + json.dumps(summary, ensure_ascii=False, indent=2))
 
-    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    run_at = datetime.now().isoformat(timespec="seconds")
     report = {
-        "run_at": datetime.now().isoformat(timespec="seconds"),
+        "run_at": run_at,
         "model": settings.openai_model,
+        "cases": "all" if case_id is None else case_id,
         "summary": summary,
-        "results": [asdict(r) for r in results],
+        "results": [report_entry(r) for r in results],
     }
-    output = RESULTS_DIR / "latest.json"
-    output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"Saved {output}")
+    text = json.dumps(report, ensure_ascii=False, indent=2)
+    RUNS_DIR.mkdir(parents=True, exist_ok=True)
+    history = RUNS_DIR / f"{run_at.replace(':', '-')}.json"
+    history.write_text(text, encoding="utf-8")
+    outputs = [history]
+    if case_id is None:  # a single-case run must not replace the full report
+        latest = RESULTS_DIR / "latest.json"
+        latest.write_text(text, encoding="utf-8")
+        outputs.append(latest)
+    print("Saved " + ", ".join(str(o) for o in outputs))
 
 
 def main() -> None:

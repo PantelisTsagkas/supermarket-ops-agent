@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 
 from ops_agent.agent import AgentAnswer
-from ops_agent.evals import EvalCase, expected_number, load_cases, score
+from ops_agent.config import PROJECT_ROOT
+from ops_agent.evals import LAYER_OF_CHECK, EvalCase, expected_number, load_cases, score, summarise
 
 
 def test_every_case_loads_and_ids_are_unique() -> None:
@@ -49,7 +50,8 @@ def test_wrong_number_or_missing_tool_fails(db_path: Path) -> None:
     result = score(case, answer, db_path)
     assert not result.passed
     assert result.checks["tools"] is False
-    assert result.checks["facts"] is False
+    assert result.checks["values"] is False
+    assert result.failed_layers == ["tool_selection", "numbers"]
 
 
 def test_refusal_fails_if_store_tools_were_used(db_path: Path) -> None:
@@ -108,3 +110,79 @@ def test_answer_in_the_wrong_language_fails(db_path: Path) -> None:
     english = AgentAnswer(answer="By 14:00 the day before.", tools_used=["search_internal_docs"])
     assert score(case, greek, db_path).checks["language"] is False
     assert score(case, english, db_path).passed
+
+
+def docs_case() -> EvalCase:
+    return EvalCase(
+        id="t",
+        category="docs",
+        question="Μέχρι τι ώρα στέλνω παραγγελία;",
+        expected_tools=["search_internal_docs"],
+        must_include=["14:00"],
+        expected_sources=["paralaves-promitheuton.md › Παραγγελίες"],
+    )
+
+
+def test_retrieval_failure_is_reported_as_its_own_layer(db_path: Path) -> None:
+    # Right words in the answer, wrong section retrieved: only retrieval should fail.
+    answer = AgentAnswer(
+        answer="Μέχρι τις 14:00.",
+        tools_used=["search_internal_docs"],
+        retrieved_sources=["orario-leitourgias.md › Κανονικό ωράριο"],
+    )
+    result = score(docs_case(), answer, db_path)
+    assert not result.passed
+    assert result.failed_layers == ["retrieval"]
+    assert result.notes[0].startswith("[retrieval]")
+
+
+def test_answer_failure_after_good_retrieval_is_not_blamed_on_retrieval(db_path: Path) -> None:
+    answer = AgentAnswer(
+        answer="Νωρίς το απόγευμα.",
+        tools_used=["search_internal_docs"],
+        retrieved_sources=["paralaves-promitheuton.md › Παραγγελίες"],
+    )
+    result = score(docs_case(), answer, db_path)
+    assert result.failed_layers == ["answer"]
+
+
+def test_summary_counts_each_layer_separately(db_path: Path) -> None:
+    good = AgentAnswer(
+        answer="Μέχρι τις 14:00.",
+        tools_used=["search_internal_docs"],
+        retrieved_sources=["paralaves-promitheuton.md › Παραγγελίες"],
+    )
+    bad_retrieval = AgentAnswer(
+        answer="Μέχρι τις 14:00.", tools_used=["search_internal_docs"], retrieved_sources=[]
+    )
+    summary = summarise(
+        [score(docs_case(), good, db_path), score(docs_case(), bad_retrieval, db_path)]
+    )
+    assert summary["passed"] == "1/2"
+    assert summary["retrieval"] == "1/2"
+    assert summary["tool_selection"] == "2/2"
+    assert summary["answer"] == "2/2"
+    assert "refusal" not in summary
+
+
+def test_every_docs_case_names_the_sections_it_needs() -> None:
+    docs_cases = [c for c in load_cases() if "search_internal_docs" in c.expected_tools]
+    assert docs_cases
+    assert all(c.expected_sources for c in docs_cases)
+
+
+def test_expected_sources_exist_in_the_documents() -> None:
+    headings = set()
+    for path in (PROJECT_ROOT / "docs" / "internal").glob("*.md"):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.startswith("## "):
+                headings.add(f"{path.name} › {line[3:].strip()}")
+    for case in load_cases():
+        for source in case.expected_sources:
+            assert source in headings, f"{case.id}: no such section {source}"
+
+
+def test_every_check_has_a_layer(db_path: Path) -> None:
+    for case in load_cases():
+        result = score(case, AgentAnswer(answer=""), db_path)
+        assert set(result.checks) <= set(LAYER_OF_CHECK)
